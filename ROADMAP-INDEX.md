@@ -1,6 +1,6 @@
 # Org-wide ROADMAP inventory
 
-**Last verified**: 2026-11-23 · **Source**: `gh api repos/tuna-os/<repo>/contents/ROADMAP.md?ref=<default_branch>` against every active (non-archived) repository returned by `gh repo list tuna-os --limit 200`, which is currently **40** repositories.
+**Last verified**: 2026-11-30 · **Source**: `gh api repos/tuna-os/<repo>/contents/ROADMAP.md?ref=<default_branch>` against every active (non-archived) repository returned by `gh repo list tuna-os --limit 200`, which is currently **40** repositories.
 
 tuna-os/tunaOS#1295 and tuna-os/tunaOS#1361 both found the same problem from different
 angles: nobody — human or agent — could see at a glance which repos in the
@@ -43,12 +43,10 @@ it is **36 / 40**. The four repositories without a roadmap:
 | Repo | Default branch | ROADMAP.md? |
 |---|---|---|
 | .github | main | ✅ |
-| PaperWM | release | ❌ |
 | Tavern | main | ✅ |
 | athens | bst | ❌ |
 | bluefin-cli | main | ✅ |
 | blueshell | ptyxis-port | ✅ |
-| installer | dev | ✅ |
 | bootc-migrate | main | ✅ |
 | bootsahi | main | ✅ |
 | branding | main | ✅ |
@@ -60,7 +58,6 @@ it is **36 / 40**. The four repositories without a roadmap:
 | corral | main | ✅ |
 | docs | main | ✅ |
 | dualcut | main | ✅ |
-| fisherman | dev | ✅ |
 | flatpak-index | main | ✅ |
 | flatpark | main | ❌ |
 | gnome-hive-monitor | main | ✅ |
@@ -69,11 +66,13 @@ it is **36 / 40**. The four repositories without a roadmap:
 | hive-operator | main | ❌ |
 | homebrew-tap | main | ✅ |
 | iced | master | ✅ |
+| installer | dev | ✅ |
 | iso-builder | main | ✅ |
 | libcosmic | master | ❌ |
 | lifafa | main | ❌ |
 | mandelbrot | main | ✅ |
 | mariner | master | ✅ |
+| media-writer | main | ❌ |
 | proton-unofficial-sdk | main | ❌ |
 | protota | main | ✅ |
 | quickcast | main | ✅ |
@@ -86,6 +85,7 @@ it is **36 / 40**. The four repositories without a roadmap:
 | tromso | main | ✅ |
 | tuna-desktop | main | ✅ |
 | tuna-mail | main | ❌ |
+| tuna-system | main | ✅ |
 | tunaOS | main | ✅ |
 | tunaos-packages | main | ✅ |
 | tuta-unofficial-sdk | main | ❌ |
