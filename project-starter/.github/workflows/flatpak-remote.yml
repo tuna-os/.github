@@ -16,50 +16,21 @@ concurrency:
   group: flatpak-remote-${{ github.ref }}
   cancel-in-progress: false
 
-env:
-  APP_ID: <org.example.App>
-  OCI_IMAGE: ghcr.io/<owner>/<app>
-
 jobs:
   publish:
-    permissions:
-      contents: read
-      packages: write
     if: github.repository == '<owner>/<repository>'
-    runs-on: ubuntu-26.04
-    container:
-      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-50
-      options: --privileged
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-      # flatpak-builder updates the runtimes baked into the image. Some
-      # runner hosts' overlayfs cannot rename image-layer directories, and
-      # that update fails with "Invalid cross-device link". The action
-      # copies the installation up only on those hosts (tuna-os/.github#380).
-      - name: Make the image's Flatpak installations updatable
-        uses: tuna-os/.github/.github/actions/flatpak-copy-up@main
-      - name: Build Flatpak
-        uses: flatpak/flatpak-github-actions/flatpak-builder@v6.8
-        with:
-          manifest-path: <path/to/manifest.json>
-          build-bundle: false
-          upload-artifact: false
-      - name: Export OCI and publish
-        run: |
-          flatpak build-bundle --oci --arch=x86_64 repo app.oci "$APP_ID"
-          echo "$GITHUB_TOKEN" | skopeo login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          skopeo copy "oci:app.oci" "docker://$OCI_IMAGE:$GITHUB_REF_NAME"
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - name: Update remote index
-        env:
-          FLATPAK_INDEX_DEPLOY_KEY: ${{ secrets.FLATPAK_INDEX_DEPLOY_KEY }}
-        run: |
-          # Check out the trusted central index repository, update it with the
-          # OCI metadata, validate the result, and commit only if it changed.
-          # Use tuna-os/.github/.github/actions/publish-flatpak-index with its
-          # `ssh-key` input set to the FLATPAK_INDEX_DEPLOY_KEY secret instead.
-          test -n "$FLATPAK_INDEX_DEPLOY_KEY"
-          echo "Implement the central index update here"
+    # The called workflow's jobs ask for these. The caller must grant them,
+    # because a called job can only narrow what its caller allows.
+    # contents: write is for release-bundles (gh release upload).
+    # packages: write is for the GHCR push.
+    permissions:
+      contents: write
+      packages: write
+    # Keep this cross-repository workflow pinned to a full commit SHA.
+    uses: tuna-os/.github/.github/workflows/publish-flatpak.yml@e775730d32147ef8e93c0d4ea026aef010f634bc # main
+    with:
+      app-id: <org.example.App>
+      manifest-path: <path/to/manifest.json>
+      repo-name: <owner>/<app>
+    secrets:
+      FLATPAK_INDEX_DEPLOY_KEY: ${{ secrets.FLATPAK_INDEX_DEPLOY_KEY }}

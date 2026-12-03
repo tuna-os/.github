@@ -216,6 +216,21 @@ class TestDistributedTemplates(unittest.TestCase):
                 with self.subTest(path=path):
                     self.assertEqual(check.check_file(path), [])
 
+    def test_starter_flatpak_remote_calls_shared_pipeline(self):
+        # project-starter/ is copied into new repositories. Its Flatpak
+        # profile must call the shared publish-flatpak.yml pipeline at a full
+        # SHA and carry no steps of its own: a second, hand-written pipeline
+        # drifts from the canonical one and once shipped a central-index
+        # step that did nothing and exited 0 (tuna-os/.github#387).
+        text = (
+            SCRIPT_DIR.parent / "project-starter/.github/workflows/flatpak-remote.yml"
+        ).read_text()
+        self.assertRegex(
+            text,
+            r"(?m)^    uses: tuna-os/\.github/\.github/workflows/publish-flatpak\.yml@[0-9a-f]{40}\b",
+        )
+        self.assertNotRegex(text, r"(?m)^\s+steps:")
+
     def test_starter_checker_matches_canonical_source(self):
         self.assertEqual(
             SCRIPT_PATH.read_bytes(),
