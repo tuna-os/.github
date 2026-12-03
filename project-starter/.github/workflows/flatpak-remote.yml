@@ -1,7 +1,11 @@
 # Opt-in profile: copy to .github/workflows after setting every placeholder.
-# It builds a Flatpak as OCI, publishes it to GHCR, and updates the remote
-# index only after a successful build. Keep remote-index credentials scoped to
-# this trusted, same-repository workflow.
+# It calls the shared publish-flatpak.yml pipeline. That pipeline builds a
+# Flatpak as OCI, publishes it to GHCR, and updates the remote index only
+# after a successful build. The index serves :latest, so a tag push publishes
+# only the <tag>-<arch> images and does not change the index. To update the
+# index, run this workflow from the default branch (workflow_dispatch), or add
+# a branch to the push trigger. Keep remote-index credentials scoped to this
+# trusted, same-repository workflow.
 name: Publish Flatpak remote entry
 
 on:
