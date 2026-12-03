@@ -1,6 +1,8 @@
 # Humans review risky paths only. Everything else is reviewed and merged by the hive
 # (reviewer agent + auto-merge). Narrowed from a blanket `* @hanthor`.
 /.github/ @hanthor
+# The shared Renovate preset: a merge changes every repository that extends it.
+/default.json @hanthor
 Containerfile* @hanthor
 Dockerfile* @hanthor
 sudoers* @hanthor
