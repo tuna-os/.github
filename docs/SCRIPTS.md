@@ -62,7 +62,8 @@ python3 scripts/check-renovate-automerge-policy.py default.json
 # Validate project-starter configuration
 python3 scripts/check-renovate-automerge-policy.py project-starter/renovate.json
 
-# Run unit tests and project-starter sync check
+# Run unit tests, the project-starter sync check, and the check that
+# .github/CODEOWNERS names an owner for default.json
 python3 scripts/test-renovate-automerge-policy.py
 ```
 

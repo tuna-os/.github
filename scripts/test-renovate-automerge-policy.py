@@ -12,6 +12,7 @@ Plain python3, no test framework -- matches how scripts/ is already run in CI.
 
 from __future__ import annotations
 
+import fnmatch
 import importlib.util
 import pathlib
 import sys
@@ -80,6 +81,35 @@ CASES: list[tuple[str, dict, bool]] = [
 COOLDOWN_DATASOURCES = ("npm", "pypi", "crate")
 
 
+def root_file_owners(codeowners: str, name: str) -> list[str]:
+    """Owners CODEOWNERS gives a file in the repository root.
+
+    The last matching line wins, as on GitHub. A pattern with a slash after
+    its first character names a directory or a deeper path, so it cannot match
+    a root file and is skipped.
+    """
+    owners: list[str] = []
+    for line in codeowners.splitlines():
+        fields = line.split("#", 1)[0].split()
+        if not fields:
+            continue
+        pattern = fields[0].removeprefix("/")
+        if "/" not in pattern and fnmatch.fnmatchcase(name, pattern):
+            owners = fields[1:]
+    return owners
+
+
+OWNER_CASES: list[tuple[str, str, list[str]]] = [
+    # (name, CODEOWNERS text, expected owners of default.json)
+    ("a root-anchored line names the file", "/default.json @a\n", ["@a"]),
+    ("a directory line does not match a root file", "/.github/ @a\npolkit*/ @a\n", []),
+    ("other file patterns do not match", "Containerfile* @a\n*.rules @a\n", []),
+    ("the last matching line wins", "* @a\n/default.json @b\n", ["@b"]),
+    ("a later line with no owner removes the owner", "/default.json @a\ndefault.json\n", []),
+    ("a comment is not an owner", "/default.json # @a\n", []),
+]
+
+
 def main() -> int:
     failures = []
 
@@ -123,6 +153,20 @@ def main() -> int:
                 "datasource: its minor and patch updates would merge on the day of release"
             )
 
+    # A merge to default.json changes the update policy of every repository
+    # that extends it, with no pull request there, and the checker above looks
+    # at automerge only. A person must be asked to review each change.
+    for name, text, expected in OWNER_CASES:
+        got = root_file_owners(text, "default.json")
+        if got != expected:
+            failures.append(f"  - CODEOWNERS parsing: {name}\n      expected {expected}, got {got}")
+    codeowners = (repo_root / ".github/CODEOWNERS").read_text(encoding="utf-8")
+    if not root_file_owners(codeowners, "default.json"):
+        failures.append(
+            "  - .github/CODEOWNERS names no owner for default.json: a change to "
+            "the shared preset would merge without a human review"
+        )
+
     if failures:
         print("FAIL: renovate automerge policy checker regressed:", file=sys.stderr)
         print("\n".join(failures), file=sys.stderr)
@@ -130,7 +174,8 @@ def main() -> int:
     print(
         f"OK: project-starter checker is synchronized; {len(CASES)} policy "
         "cases + default.json behave as pinned; default.json waits before "
-        f"taking {', '.join(COOLDOWN_DATASOURCES)} releases."
+        f"taking {', '.join(COOLDOWN_DATASOURCES)} releases; default.json "
+        "has a code owner."
     )
     return 0
 
