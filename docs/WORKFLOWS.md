@@ -401,7 +401,8 @@ produces those outputs from `.github/release-artifacts.json`.
 **Purpose.** Canonical build → GHCR → central index pipeline for tuna-os flatpak
 apps (tuna-os/tunaOS#1183). Callers keep their own `on:` trigger (publish cadence
 differs per repo — tags-only, main+tags, PR-gated builds) and become a thin job
-that `uses:` this with `secrets: inherit`.
+that `uses:` this with `secrets: inherit`. A tag-ref run does not update the
+central index or `:latest` (see Notes below).
 
 **Inputs.**
 
@@ -410,7 +411,7 @@ that `uses:` this with `secrets: inherit`.
 | `app-id` | string | **yes** | — | Flatpak application ID, e.g. `org.tunaos.mariner`. |
 | `manifest-path` | string | **yes** | — | Path to the flatpak-builder manifest. |
 | `repo-name` | string | **yes** | — | `owner/repo` on the registry and in the central index, e.g. `tuna-os/mariner`. |
-| `archs` | string | no | `'["x86_64","aarch64"]'` | JSON array of architectures, limited to `x86_64` and `aarch64`. A preflight job fails the run before any build if the list is empty, has a duplicate, or names another value. Each arch is a separate build job and a separate index update. Unsuffixed `:latest` tracks `x86_64` when it is in the list, otherwise the first arch. |
+| `archs` | string | no | `'["x86_64","aarch64"]'` | JSON array of architectures, limited to `x86_64` and `aarch64`. A preflight job fails the run before any build if the list is empty, has a duplicate, or names another value. Each arch is a separate build job and a separate index update. Unsuffixed `:latest` tracks `x86_64` when it is in the list, otherwise the first arch. A tag-ref run skips `:latest` and the index update (see Notes below). |
 | `flatpak-builder-image` | string | no | `gnome-50` | `flathub-infra/flatpak-github-actions` image tag (without the `ghcr.io/flathub-infra/flatpak-github-actions:` prefix). |
 | `checkout-submodules` | boolean | no | `false` | Checkout submodules of the source. |
 | `source-repo` | string | no | `''` | `owner/repo` to build from when the source is **not** the calling repo (e.g. republishing Ghostty from `tuna-os/blueshell`). Empty checks out the caller at the calling ref. |
@@ -419,7 +420,7 @@ that `uses:` this with `secrets: inherit`.
 | `generate-cargo-sources` | boolean | no | `false` | Run `flatpak-cargo-generator` against `cargo-lock-path` before building. The generator is pinned to a reviewed upstream commit and SHA-256-verified before it runs; bump both values in the step together. |
 | `cargo-lock-path` | string | no | `Cargo.lock` | Cargo lock file path for the generator. |
 | `cargo-sources-output` | string | no | `build-aux/cargo-sources.json` | Output path for the generated cargo sources. |
-| `publish` | boolean | no | `true` | Push to GHCR and update the index. Set `false` for build-only validation (e.g. on `pull_request`). |
+| `publish` | boolean | no | `true` | Push to GHCR and update the index. On a tag ref, push to GHCR only (see Notes below). Set `false` for build-only validation (e.g. on `pull_request`). |
 | `registry` | string | no | `ghcr.io` | Registry host. |
 
 **Secrets.**
@@ -444,6 +445,19 @@ jobs:
 
 **Notes.**
 
+- The ref of the run sets which tags the `publish` job writes (#386):
+
+  | Ref | `:latest-<arch>` | `:<tag>-<arch>` | `:latest` | Central index |
+  |---|---|---|---|---|
+  | `refs/tags/<tag>` | yes | yes | no | no |
+  | Any other ref | yes | no | yes, primary arch only | yes |
+
+  The unsuffixed `:latest` tag and the central index are the rolling channel,
+  and a tag-ref run must not move them. Thus a caller that runs this workflow
+  only on tags never updates the central index. To update the index, also run
+  it from a branch. Two inline guards in the workflow apply this rule.
+  `scripts/test-publish-flatpak-rolling-guard.py` (run by
+  `script-self-tests.yml`) fails when a guard stops matching it.
 - The job takes `contents: write` (checkout + `gh release upload`) and
   `packages: write` (GHCR push + index push). The caller must grant them or let
   `secrets: inherit` + the workflow's own `permissions:` handle it.
