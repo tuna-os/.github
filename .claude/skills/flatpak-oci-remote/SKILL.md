@@ -1,9 +1,19 @@
 ---
 name: flatpak-oci-remote
-description: Set up a Flatpak remote backed by OCI images on GHCR, or publish new Flatpaks to the tuna-os remote. Covers the index-host-plus-registry architecture, the remote descriptor, client scope rules, signing flags, and the known remote-info 401 trap. Use when setting up, debugging, or documenting a Flatpak remote served over OCI.
+description: Set up a Flatpak remote backed by OCI images on GHCR, or maintain the old tuna-os remote (TunaOS no longer uses it; TunaOS apps ship on FlatPark). Covers the index-host-plus-registry architecture, the remote descriptor, client scope rules, signing flags, and the known remote-info 401 trap. Use when setting up, debugging, or documenting a Flatpak remote served over OCI.
 ---
 
 # Flatpak over OCI (GHCR)
+
+> **TunaOS does not use the `tuna-os` remote** (`tunaos.org/flatpak`).
+> TunaOS apps are published on [FlatPark](https://flatpark.org)
+> (`https://dl.flatpark.org/flatpark.flatpakrepo`), through the extra-data
+> manifests in [flatpark/flatpark](https://github.com/flatpark/flatpark)
+> `registry/<app-id>/` that repackage each app's release tarballs. Live-ISO
+> installers are built into the ISO from digest-pinned OCI bundles. Do not add
+> the `tuna-os` remote to an image, ISO, script or install instruction, and do
+> not onboard a new app to it. It is still served for systems that added it
+> earlier; this skill covers how that remote works.
 
 **Prefer the canonical guide over memory.**
 [docs/OCI-REMOTE.md](https://github.com/tuna-os/flatpak-index/blob/main/docs/OCI-REMOTE.md)
