@@ -47,7 +47,7 @@ ghcr.io/tuna-os/skipjack:gnome-hwe
 
 ## Applications
 
-Built in this org and published on [FlatPark](https://flatpark.org), so they install on any distribution that runs Flatpak.
+Built in this org and published on [FlatPark](https://flatpark.org) (Mariner and Mandelbrot are still on their way there), so they install on any distribution that runs Flatpak.
 
 | Project | What it is |
 |---|---|
