@@ -97,6 +97,14 @@ on:
         required: false
         type: string
         default: ''
+      app-tarball-command:
+        description: >
+          The executable under bin/ that must exist in the packed tree, when
+          it is not named like app-tarball (Mandelbrot's tree runs
+          `fractal`). Empty means bin/<app-tarball>.
+        required: false
+        type: string
+        default: ''
       generate-cargo-sources:
         description: Run flatpak-cargo-generator against cargo-lock-path before building
         required: false
@@ -256,6 +264,7 @@ jobs:
           ARCH: ${{ matrix.arch }}
           APP_ID: ${{ inputs.app-id }}
           NAME: ${{ inputs.app-tarball }}
+          COMMAND: ${{ inputs.app-tarball-command }}
           BUNDLES: ${{ inputs.attach-bundles }}
         run: |
           set -euo pipefail
@@ -263,7 +272,9 @@ jobs:
           case "$NAME" in *[!A-Za-z0-9._-]*|'') echo "::error::app-tarball must be a plain file name"; exit 1 ;; esac
           flatpak install --user -y --noninteractive --no-deps --bundle "$APP_ID-$ARCH.flatpak"
           files="$(flatpak info --user --arch="$ARCH" --show-location "$APP_ID")/files"
-          [ -e "$files/bin/$NAME" ] || { echo "::error::bin/$NAME missing from the built app"; exit 1; }
+          COMMAND="${COMMAND:-$NAME}"
+          case "$COMMAND" in *[!A-Za-z0-9._-]*) echo "::error::app-tarball-command must be a plain file name"; exit 1 ;; esac
+          [ -e "$files/bin/$COMMAND" ] || { echo "::error::bin/$COMMAND missing from the built app"; exit 1; }
           tar --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner \
             -C "$files" -cf - . | gzip -n > "$NAME-$ARCH.tar.gz"
           sha256sum "$NAME-$ARCH.tar.gz" | tee "$NAME-$ARCH.tar.gz.sha256"
