@@ -337,7 +337,7 @@ Each script's own test asserts that its two copies are byte-identical:
 |---|---|---|
 | `check-renovate-automerge-policy.py` | `scripts/test-renovate-automerge-policy.py` | Yes — `renovate-policy-check.yml` lists both paths |
 | `check-workflow-action-pins.py` | `scripts/test_check_workflow_action_pins.py` | Yes — `workflow-action-pin-check.yml` has no paths filter |
-| `check-workflow-permissions.py` | `scripts/test_check_workflow_permissions.py` | Not yet — `script-self-tests.yml` filters on `scripts/**` (#369) |
+| `check-workflow-permissions.py` | `scripts/test_check_workflow_permissions.py` | Yes — `script-self-tests.yml` lists `project-starter/scripts/**` |
 | `check-workflow-path-filters.py` | `scripts/test_check_workflow_path_filters.py` | Not yet — the test joins `script-self-tests.yml` and that filter is dropped under #412 |
 
 - You can manually verify file synchronization at any time using `cmp` or `diff`:
