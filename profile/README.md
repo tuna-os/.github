@@ -47,7 +47,7 @@ ghcr.io/tuna-os/skipjack:gnome-hwe
 
 ## Applications
 
-Built in this org and published on the TunaOS Flatpak remote, so they install on any distribution that runs Flatpak.
+Built in this org and published on [FlatPark](https://flatpark.org), so they install on any distribution that runs Flatpak.
 
 | Project | What it is |
 |---|---|
@@ -75,7 +75,7 @@ Built in this org and published on the TunaOS Flatpak remote, so they install on
 | [wootc](https://github.com/tuna-os/wootc) | Installs a bootc Linux desktop from inside Windows, reversibly |
 | [installer](https://github.com/tuna-os/installer) | The native installers for bootc systems (GNOME, KDE, COSMIC, niri and XFCE), backed by the [fisherman](https://github.com/tuna-os/fisherman) service |
 | [bootsahi](https://github.com/tuna-os/bootsahi) | The Apple Silicon installer path for TunaOS-family bootc images |
-| [flatpak-index](https://github.com/tuna-os/flatpak-index) | The central index behind the TunaOS Flatpak remote |
+| [flatpak-index](https://github.com/tuna-os/flatpak-index) | The index behind the old TunaOS Flatpak remote, which TunaOS no longer uses (apps ship on FlatPark) |
 | [branding](https://github.com/tuna-os/branding) | Species marks for installers, ISOs and docs |
 
 Release plumbing ships alongside: [homebrew-tap](https://github.com/tuna-os/homebrew-tap) and [scoop-bucket](https://github.com/tuna-os/scoop-bucket) publish the tools for macOS and Windows, and [bst-ci](https://github.com/tuna-os/bst-ci) carries the shared workflows the image repos build on, with [changelog-action](https://github.com/tuna-os/changelog-action) diffing image package lists for release notes.
