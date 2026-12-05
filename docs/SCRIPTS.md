@@ -18,6 +18,7 @@ The established validation scripts below are dependency-free (written using Pyth
   - [4. `arch-plan.py`](#4-arch-planpy)
   - [5. `auto-qa-tuner.mjs`](#5-auto-qa-tunermjs)
   - [6. `roadmap-index.py`](#6-roadmap-indexpy)
+  - [7. `check-workflow-path-filters.py`](#7-check-workflow-path-filterspy)
 - [Synchronization with `project-starter`](#synchronization-with-project-starter)
 - [Authoring & Updating Policy Scripts](#authoring--updating-policy-scripts)
 
@@ -33,6 +34,7 @@ The established validation scripts below are dependency-free (written using Pyth
 | [`arch-plan.py`](#4-arch-planpy) | Validates architecture input matrix (`x86_64`, `aarch64`) for Flatpak packaging | `scripts/` | `arch-plan-check.yml` |
 | [`auto-qa-tuner.mjs`](#5-auto-qa-tunermjs) | Self-tunes QA gate threshold parameters based on workflow outcome observations | `scripts/` | None: run it by hand. `script-self-tests.yml` runs its tests |
 | [`roadmap-index.py`](#6-roadmap-indexpy) | Verifies and regenerates `ROADMAP-INDEX.md` inventory against live GitHub API data | `scripts/` | `roadmap-index-automation.yml` |
+| [`check-workflow-path-filters.py`](#7-check-workflow-path-filterspy) | Fails on a pull request `paths:` filter that has no listed reason | `scripts/` (synced to `project-starter/scripts/`) | None yet: the step in `workflow-permissions-check.yml` waits on #412. `scripts/test_check_workflow_path_filters.py` holds its tests |
 | [`enrollment-report.py`](../organization/README.md) | Experimental read-only policy conformance report over local checkouts | `scripts/` | `enrollment-prototype-test.yml` (tests only) |
 
 ---
@@ -274,13 +276,56 @@ python3 scripts/test-roadmap-index.py
 
 ---
 
+### 7. `check-workflow-path-filters.py`
+
+#### Purpose & Policy Background
+Enforces [tuna-os/.github#412](https://github.com/tuna-os/.github/issues/412): **a workflow runs on every pull request, unless an exceptions file gives the reason it may not**.
+
+A `paths:` or `paths-ignore:` filter on a pull request trigger is a second list of the files that a check reads, kept by hand. When a test gains an input that the filter does not name, a pull request that changes only that input starts no check. The check then passes because it did not run (#189, #369, #412). `push:` filters are not checked, because a push to the default branch has already passed its pull request.
+
+The script reads `on.pull_request` and `on.pull_request_target` in each workflow and reports:
+- a `paths:` or `paths-ignore:` filter on a workflow that the exceptions file does not name;
+- an exceptions entry for a workflow that does not exist or has no such filter (a stale exception);
+- an exceptions entry with no reason, or a name listed twice.
+
+The exceptions file holds one `<workflow file name> <reason>` per line. Lines that start with `#` are comments. This repository keeps it at `.github/path-filter-exceptions.txt`, and `project-starter` ships its own at `project-starter/.github/path-filter-exceptions.txt`. List a workflow only when its filter names exactly the files that its jobs read.
+
+#### CLI Usage & Examples
+```bash
+# Check this repository's workflows against its exceptions file
+python3 scripts/check-workflow-path-filters.py .github/workflows \
+  --exceptions .github/path-filter-exceptions.txt
+
+# Output in JSON format
+python3 scripts/check-workflow-path-filters.py .github/workflows --json
+
+# Run unit tests, the stale-exception check and the project-starter sync check
+python3 scripts/test_check_workflow_path_filters.py
+```
+
+#### Exit Codes
+- `0`: Compliant. Every pull request path filter has a listed reason, and every listed reason has a filter.
+- `1`: Violation detected.
+- `2`: Usage error (the workflow directory or the exceptions file does not exist).
+
+#### Common Failure Scenarios & Troubleshooting
+- **Error:** `` .github/workflows/foo.yml: `on.pull_request.paths` skips pull requests that change other files ``
+  - *Cause:* The workflow filters pull requests by path, and the exceptions file does not name it.
+  - *Fix:* Remove the `paths:` key under `pull_request:`. If the job is slow and its filter names exactly the files it reads, add a line with the reason to the exceptions file.
+- **Error:** `` exception for `foo.yml` is stale ``
+  - *Cause:* The workflow was removed or renamed, or its filter was removed.
+  - *Fix:* Delete the line from the exceptions file.
+
+---
+
 ## Synchronization with `project-starter`
 
-Three validation scripts ship as byte-identical copies in `project-starter/scripts/` so that newly scaffolded repositories receive current policy enforcement gates:
+Four validation scripts ship as byte-identical copies in `project-starter/scripts/` so that newly scaffolded repositories receive current policy enforcement gates:
 
 1. `scripts/check-renovate-automerge-policy.py` ↔ `project-starter/scripts/check-renovate-automerge-policy.py`
 2. `scripts/check-workflow-permissions.py` ↔ `project-starter/scripts/check-workflow-permissions.py`
 3. `scripts/check-workflow-action-pins.py` ↔ `project-starter/scripts/check-workflow-action-pins.py`
+4. `scripts/check-workflow-path-filters.py` ↔ `project-starter/scripts/check-workflow-path-filters.py`
 
 ### Why Synchronization Matters
 `project-starter/` is copied verbatim into new repositories when they are created. If a bug fix or security policy update is made to `scripts/` without updating `project-starter/scripts/`, new repositories will inherit outdated or drifting checks.
@@ -293,12 +338,14 @@ Each script's own test asserts that its two copies are byte-identical:
 | `check-renovate-automerge-policy.py` | `scripts/test-renovate-automerge-policy.py` | Yes — `renovate-policy-check.yml` lists both paths |
 | `check-workflow-action-pins.py` | `scripts/test_check_workflow_action_pins.py` | Yes — `workflow-action-pin-check.yml` has no paths filter |
 | `check-workflow-permissions.py` | `scripts/test_check_workflow_permissions.py` | Not yet — `script-self-tests.yml` filters on `scripts/**` (#369) |
+| `check-workflow-path-filters.py` | `scripts/test_check_workflow_path_filters.py` | Not yet — the test joins `script-self-tests.yml` and that filter is dropped under #412 |
 
 - You can manually verify file synchronization at any time using `cmp` or `diff`:
   ```bash
   diff -u scripts/check-renovate-automerge-policy.py project-starter/scripts/check-renovate-automerge-policy.py
   diff -u scripts/check-workflow-permissions.py project-starter/scripts/check-workflow-permissions.py
   diff -u scripts/check-workflow-action-pins.py project-starter/scripts/check-workflow-action-pins.py
+  diff -u scripts/check-workflow-path-filters.py project-starter/scripts/check-workflow-path-filters.py
   ```
 
 ---
@@ -320,7 +367,7 @@ When modifying existing validation scripts or authoring new checks, adhere to th
    - Avoid shell string interpolation (`${{ ... }}`) in workflow caller definitions; pass values via environment variables to avoid code injection vulnerabilities (see [`AGENTS.md`](../AGENTS.md)).
 
 4. **Update Both Copies Simultaneously:**
-   - Whenever editing one of the three `scripts/check-*.py` scripts, copy the updated script into `project-starter/scripts/` in the same commit.
+   - Whenever editing one of the four synced `scripts/check-*.py` scripts, copy the updated script into `project-starter/scripts/` in the same commit.
    - Run that script's test before committing to ensure the byte-sync assertion passes.
 
 5. **Provide Automated Unit Tests:**

@@ -1,0 +1,8 @@
+# Workflows that may skip a pull request by path (tuna-os/.github#412).
+# scripts/check-workflow-path-filters.py fails on any pull request `paths:` or
+# `paths-ignore:` filter not named here, and on an entry with no filter.
+# Each line: <workflow file name> <why this workflow may skip pull requests>
+# A filter is a hand-kept list of the check's inputs. List a workflow only when
+# its filter names exactly the files the job reads.
+actions-security.yml  zizmor and gh actions-lock read only workflow and action files, which are exactly the filtered paths
+capture-screenshots-test.yml  installs X11 clients in two containers and runs the capture action for real; it reads only the action directory and this workflow
