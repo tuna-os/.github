@@ -8,6 +8,7 @@ on:
       - ".github/scripts/**"
       - ".github/workflows/script-self-tests.yml"
       - "scripts/**"
+      - "project-starter/scripts/**"
       - "tests/fixtures/**"
   pull_request:
     branches: [main]
@@ -16,6 +17,7 @@ on:
       - ".github/scripts/**"
       - ".github/workflows/script-self-tests.yml"
       - "scripts/**"
+      - "project-starter/scripts/**"
       - "tests/fixtures/**"
   workflow_dispatch:
 

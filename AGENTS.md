@@ -143,7 +143,7 @@ python3 scripts/check-workflow-permissions.py .github/workflows
 
 `workflow-permissions-check.yml` enforces [tuna-os/.github#155](https://github.com/tuna-os/.github/issues/155): every workflow must declare a top-level `permissions:` block. A workflow with none inherits the repository's configured default token scope, which is almost always broader than the jobs actually need. The check is dependency-free — it parses only top-level mapping keys and their indentation, so it runs on the ubuntu runner without a `pip install`.
 
-`scripts/check-workflow-permissions.py` and `project-starter/scripts/check-workflow-permissions.py` are byte-identical copies. `scripts/test_check_workflow_permissions.py` asserts that. Its runner, `script-self-tests.yml`, filters on `scripts/**`, so an edit to the starter copy alone does not run it until #369 lands the workflow path.
+`scripts/check-workflow-permissions.py` and `project-starter/scripts/check-workflow-permissions.py` are byte-identical copies. `scripts/test_check_workflow_permissions.py` asserts that. Its runner, `script-self-tests.yml`, lists both `scripts/**` and `project-starter/scripts/**`, so an edit to either copy runs it.
 
 `publish-flatpak.yml` and `ste-lint.yml` were the two workflows that lacked the block; `publish-flatpak.yml` takes `contents: write` (checkout + `gh release upload`) and `packages: write` (GHCR push + index update), `ste-lint.yml` takes `contents: read`.
 

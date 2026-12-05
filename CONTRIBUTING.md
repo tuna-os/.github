@@ -144,7 +144,7 @@ from it.
 |---|---|---|---|
 | `check-renovate-automerge-policy.py` | `tuna-os/.github/scripts/` | `project-starter/scripts/` (shipped to new repos) | Yes — `scripts/test-renovate-automerge-policy.py` |
 | `check-workflow-action-pins.py` | `tuna-os/.github/scripts/` | `project-starter/scripts/` (shipped to new repos) | Yes — `scripts/test_check_workflow_action_pins.py` |
-| `check-workflow-permissions.py` | `tuna-os/.github/scripts/` | `project-starter/scripts/` (shipped to new repos) | Yes — `scripts/test_check_workflow_permissions.py`; a starter-only edit does not trigger it yet (#369) |
+| `check-workflow-permissions.py` | `tuna-os/.github/scripts/` | `project-starter/scripts/` (shipped to new repos) | Yes — `scripts/test_check_workflow_permissions.py` |
 | `check-workflow-path-filters.py` | `tuna-os/.github/scripts/` | `project-starter/scripts/` (shipped to new repos) | Yes — `scripts/test_check_workflow_path_filters.py`; it runs in CI once #412 adds it to `script-self-tests.yml` |
 | `update-index.py` | `tuna-os/flatpak-index/scripts/` | `.github/actions/update-flatpak-index/` here; `.github/scripts/` in the flatpak-publishing app repos | Yes — weekly `flatpak-tooling-drift-check.yml` |
 
