@@ -147,6 +147,14 @@ python3 scripts/check-workflow-permissions.py .github/workflows
 
 `publish-flatpak.yml` and `ste-lint.yml` were the two workflows that lacked the block; `publish-flatpak.yml` takes `contents: write` (checkout + `gh release upload`) and `packages: write` (GHCR push + index update), `ste-lint.yml` takes `contents: read`.
 
+## Pull request path filters
+
+```bash
+python3 scripts/check-workflow-path-filters.py .github/workflows --exceptions .github/path-filter-exceptions.txt
+```
+
+[#412](https://github.com/tuna-os/.github/issues/412): a check runs on every pull request. A `paths:` filter under `pull_request:` is a hand-kept list of the check's inputs, and a pull request that changes an input it misses passes the check by not running it. A workflow may keep such a filter only when `.github/path-filter-exceptions.txt` names it with a reason. The checker also fails on a stale entry. `project-starter/scripts/` holds a byte-identical copy, and `project-starter/.github/path-filter-exceptions.txt` is the starter's list.
+
 ## `.claude/skills/hive-contribute/`
 
 A skill that works the hive's ready-work queue **without registering a relay**,
