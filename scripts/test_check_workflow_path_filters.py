@@ -106,6 +106,97 @@ class TestFindPrPathFilters(unittest.TestCase):
         self.assertEqual(check.find_pr_path_filters(text), [])
 
 
+# Valid YAML that puts a path filter on a pull request trigger in a spelling
+# other than plain block style. Each must be reported, as a filter or as an
+# `on:` block the reader cannot follow. None may read as "no filter".
+OTHER_SPELLINGS = {
+    "trigger aliased to an anchor": (
+        "on:\n  push: &f\n    paths:\n      - a\n  pull_request: *f\n"
+    ),
+    "alias on the line after the trigger": (
+        "on:\n  push: &f\n    paths:\n      - a\n  pull_request:\n    *f\n"
+    ),
+    "json flow mapping on the on key": 'on: {"pull_request": {"paths": ["a"]}}\n',
+    "quoted filter key in a flow mapping": 'on:\n  pull_request: {"paths": [a]}\n',
+    "flow mapping on the line after the trigger": (
+        "on:\n  pull_request:\n    { paths: [a] }\n"
+    ),
+    "flow mapping on the line after on": "on:\n  { pull_request: { paths: [a] } }\n",
+    "on flow mapping split over two lines": (
+        "on: {pull_request: {branches: [main],\n  paths: [b]}}\n"
+    ),
+    "trigger flow mapping split over two lines": (
+        "on:\n  pull_request: {branches: [main],\n    types: [opened], paths: [a]}\n"
+    ),
+    "closing brace inside a quoted string": (
+        "on: {pull_request: {branches: ['a}b'], paths: [x]}}\n"
+    ),
+    "top-level keys indented": "  name: x\n  on:\n    pull_request:\n      paths: [a]\n",
+    "whole workflow as json": '{\n  "on": {\n    "pull_request": {"paths": ["a"]}\n  }\n}\n',
+    "byte order mark before on": "\ufeffon:\n  pull_request:\n    paths: [a]\n",
+    "explicit key": "on:\n  ? pull_request\n  : paths: [a]\n",
+}
+
+# A reusable workflow: text under another trigger is not the reader's concern.
+CALLABLE = """\
+name: Reusable
+on:
+  workflow_call:
+    inputs:
+      archs:
+        description: >
+          JSON array of architectures, e.g. '["x86_64"]'. A value outside
+          {x86_64,aarch64} fails: paths are not read here.
+        type: string
+  pull_request:
+    branches:
+      - main
+permissions:
+  contents: read
+"""
+
+
+class TestUnreadableOn(unittest.TestCase):
+    def test_other_spellings_never_read_as_no_filter(self):
+        for name, text in OTHER_SPELLINGS.items():
+            with self.subTest(spelling=name):
+                reported = check.find_pr_path_filters(text) or check.find_unreadable_triggers(text)
+                self.assertTrue(reported, f"{name}: the filter passed unseen")
+
+    def test_plain_spellings_are_readable(self):
+        plain = {
+            "filtered": FILTERED,
+            "unfiltered": UNFILTERED,
+            "list": "on: [push, pull_request]\n",
+            "scalar": "on: pull_request\n",
+            "block list": "on:\n  - push\n  - pull_request\n",
+            "flow without a filter": "on:\n  pull_request: {branches: [main]}\n",
+            "alias on the filter key": (
+                "on:\n  push:\n    paths: &p\n      - a\n  pull_request:\n    paths: *p\n"
+            ),
+            "reusable": CALLABLE,
+        }
+        for name, text in plain.items():
+            with self.subTest(spelling=name):
+                self.assertEqual(check.find_unreadable_triggers(text), [])
+
+    def test_alias_on_the_filter_key_is_a_filter(self):
+        text = "on:\n  push:\n    paths: &p\n      - a\n  pull_request:\n    paths: *p\n"
+        self.assertEqual(check.find_pr_path_filters(text), ["pull_request.paths"])
+
+    def test_push_filter_in_flow_mapping_is_not_attributed(self):
+        text = "on: {push: {paths: ['a}b']}, pull_request: {branches: [main]}}\n"
+        self.assertEqual(check.find_pr_path_filters(text), [])
+        self.assertEqual(check.find_unreadable_triggers(text), [])
+
+    def test_unreadable_names_the_line(self):
+        text = "name: x\non:\n  push: &f\n    paths: [a]\n  pull_request: *f\n"
+        self.assertIn("line 5", check.find_unreadable_triggers(text)[0])
+
+    def test_workflow_without_on_is_unreadable(self):
+        self.assertTrue(check.find_unreadable_triggers("name: x\njobs: {}\n"))
+
+
 class TestCheckDirectory(unittest.TestCase):
     def _dir(self, **files):
         tmp = tempfile.TemporaryDirectory()
@@ -133,6 +224,18 @@ class TestCheckDirectory(unittest.TestCase):
         violations = check.check_directory(self._dir(**{"b.yml": UNFILTERED}), {"gone.yml": "slow"})
         self.assertEqual(len(violations), 1)
         self.assertIn("gone.yml", violations[0])
+
+    def test_unreadable_on_is_violation(self):
+        aliased = OTHER_SPELLINGS["trigger aliased to an anchor"]
+        violations = check.check_directory(self._dir(**{"a.yml": aliased}), {})
+        self.assertEqual(len(violations), 1)
+        self.assertIn("a.yml", violations[0])
+        self.assertIn("cannot read", violations[0])
+
+    def test_exception_does_not_cover_unreadable_on(self):
+        aliased = OTHER_SPELLINGS["trigger aliased to an anchor"]
+        violations = check.check_directory(self._dir(**{"a.yml": aliased}), {"a.yml": "slow"})
+        self.assertTrue(any("cannot read" in v for v in violations))
 
 
 class TestLoadExceptions(unittest.TestCase):
@@ -184,6 +287,16 @@ class TestRepositoryExceptions(unittest.TestCase):
         self.assertEqual(errors, [])
         violations = check.check_directory(REPO_ROOT / ".github/workflows", exceptions)
         self.assertEqual([v for v in violations if "stale" in v], [])
+
+    def test_every_on_block_is_readable(self):
+        # Failing closed must not flag the workflows this repository has, the
+        # starter's, or the templates other repositories copy.
+        directories = (".github/workflows", "project-starter/.github/workflows", "workflow-templates")
+        for directory in directories:
+            for path in check.find_workflow_files(REPO_ROOT / directory):
+                with self.subTest(workflow=str(path.relative_to(REPO_ROOT))):
+                    text = path.read_text(encoding="utf-8")
+                    self.assertEqual(check.find_unreadable_triggers(text), [])
 
     def test_starter_passes_its_own_check(self):
         # project-starter/ is copied into new repositories; it must start green.

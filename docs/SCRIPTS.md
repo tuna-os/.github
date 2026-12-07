@@ -286,7 +286,16 @@ A `paths:` or `paths-ignore:` filter on a pull request trigger is a second list 
 The script reads `on.pull_request` and `on.pull_request_target` in each workflow and reports:
 - a `paths:` or `paths-ignore:` filter on a workflow that the exceptions file does not name;
 - an exceptions entry for a workflow that does not exist or has no such filter (a stale exception);
-- an exceptions entry with no reason, or a name listed twice.
+- an exceptions entry with no reason, or a name listed twice;
+- an `on:` block that it cannot read (#419).
+
+The script has no YAML parser. It follows one spelling of `on:`: the key at column 0, and each trigger and each of its keys on a line of its own. It also reads a flow mapping that opens and closes on the line of `on:` or of the trigger. GitHub accepts other spellings, and a filter in one of them must not read as "no filter". The script therefore reports these as a violation, and an exceptions entry does not cover them:
+- a trigger that takes its value from an anchor (`pull_request: *filtered`). An alias on the filter key alone (`paths: *shared`) is read as a filter;
+- a flow mapping that starts on the line after its key, or that ends on a later line;
+- a line at trigger level, or inside a pull request trigger, that is neither `key:` nor a list item (an explicit `? key`, a merge key);
+- a workflow with no `on:` key at column 0 (top-level keys indented, or the whole file written as JSON).
+
+To clear the violation, write the trigger in the plain spelling. Text under other triggers, such as a `workflow_call` input description, is not checked.
 
 The exceptions file holds one `<workflow file name> <reason>` per line. Lines that start with `#` are comments. This repository keeps it at `.github/path-filter-exceptions.txt`, and `project-starter` ships its own at `project-starter/.github/path-filter-exceptions.txt`. List a workflow only when its filter names exactly the files that its jobs read.
 
