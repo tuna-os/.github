@@ -1,6 +1,6 @@
 # Org-wide ROADMAP inventory
 
-**Last verified**: 2026-11-30 · **Source**: `gh api repos/tuna-os/<repo>/contents/ROADMAP.md?ref=<default_branch>` against every active (non-archived) repository returned by `gh repo list tuna-os --limit 200`, which is currently **40** repositories.
+**Last verified**: 2026-12-07 · **Source**: `gh api repos/tuna-os/<repo>/contents/ROADMAP.md?ref=<default_branch>` against every active (non-archived) repository returned by `gh repo list tuna-os --limit 200`, which is currently **40** repositories.
 
 tuna-os/tunaOS#1295 and tuna-os/tunaOS#1361 both found the same problem from different
 angles: nobody — human or agent — could see at a glance which repos in the
@@ -24,7 +24,7 @@ scope problem, not a coverage problem: a table that only re-checks the repos it
 already lists cannot notice a repository being created. See
 `tuna-os/.github#52`.
 
-## Coverage: 36 / 48 active repos
+## Coverage: 34 / 55 active repos
 
 Roadmap coverage grew from 16/37 on August 14 to 36/37 on August 30 against the
 scope known at the time; re-measured against the full active set on September 2
@@ -47,8 +47,6 @@ it is **36 / 40**. The four repositories without a roadmap:
 | athens | bst | ❌ |
 | bluefin-cli | main | ✅ |
 | blueshell | ptyxis-port | ✅ |
-| bootc-migrate | main | ✅ |
-| bootsahi | main | ✅ |
 | branding | main | ✅ |
 | brussels | main | ✅ |
 | bst-ci | main | ✅ |
@@ -58,9 +56,11 @@ it is **36 / 40**. The four repositories without a roadmap:
 | corral | main | ✅ |
 | docs | main | ✅ |
 | dualcut | main | ✅ |
+| fisherman | dev | ✅ |
 | flatpak-index | main | ✅ |
 | flatpark | main | ❌ |
 | gnome-hive-monitor | main | ✅ |
+| gnome-online-accounts | tuna/3.58 | ❌ |
 | gtk-office-suite | main | ✅ |
 | hive | v4 | ✅ |
 | hive-operator | main | ❌ |
@@ -69,10 +69,14 @@ it is **36 / 40**. The four repositories without a roadmap:
 | installer | dev | ✅ |
 | iso-builder | main | ✅ |
 | libcosmic | master | ❌ |
+| libspeechprovider | main | ❌ |
+| libspiel | main | ❌ |
 | lifafa | main | ❌ |
 | mandelbrot | main | ✅ |
 | mariner | master | ✅ |
 | media-writer | main | ❌ |
+| ohio | testing | ❌ |
+| orca-spiel | spiel-parity | ❌ |
 | proton-unofficial-sdk | main | ❌ |
 | protota | main | ✅ |
 | quickcast | main | ✅ |
@@ -80,6 +84,9 @@ it is **36 / 40**. The four repositories without a roadmap:
 | remora | main | ✅ |
 | rust-atomicwrites | master | ❌ |
 | scoop-bucket | main | ✅ |
+| speech-provider-espeak | main | ❌ |
+| speech-provider-piper | main | ❌ |
+| speechd-spiel | main | ❌ |
 | spindle | main | ✅ |
 | tacklebox | main | ✅ |
 | tromso | main | ✅ |
@@ -89,7 +96,7 @@ it is **36 / 40**. The four repositories without a roadmap:
 | tunaOS | main | ✅ |
 | tunaos-packages | main | ✅ |
 | tuta-unofficial-sdk | main | ❌ |
-| wootc | main | ✅ |
+| valent | main | ❌ |
 
 ## A note on "ROADMAP.md exists" vs. reachable
 
