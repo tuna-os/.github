@@ -21,6 +21,15 @@ filter, is also a violation, so the list cannot keep a stale exception.
 `push:` filters are not checked: a push to the default branch has already passed
 the pull request.
 
+The reader follows one spelling of `on:`: the key at column 0, each trigger and
+each of its keys on a line of its own, or a flow mapping on the trigger's line.
+YAML has other spellings that GitHub accepts and this reader cannot follow: a
+trigger that takes its value from an anchor (`pull_request: *filtered`), a flow
+mapping on the line after its key, an explicit `? key`, a document whose
+top-level keys are indented. A filter written that way must not pass as "no
+filter", so a workflow whose `on:` has such a line is a violation too, and no
+exception covers it. The fix is to write the trigger out in the plain spelling.
+
 It is intentionally dependency-free: it reads the `on:` block by indentation,
 like check-workflow-permissions.py, so it runs on the ubuntu runner without a
 `pip install`.
@@ -29,8 +38,9 @@ Usage:
     python3 check-workflow-path-filters.py .github/workflows \
         [--exceptions .github/path-filter-exceptions.txt] [--json] [--quiet]
 
-Exit code is 0 when every pull request path filter has a listed reason and
-every listed reason has a filter, 1 on a violation, and 2 on a usage error.
+Exit code is 0 when every `on:` block is readable, every pull request path
+filter has a listed reason and every listed reason has a filter, 1 on a
+violation, and 2 on a usage error.
 """
 from __future__ import annotations
 
@@ -48,8 +58,9 @@ DOC_SEPARATOR = re.compile(r"^---\s*$")
 PR_EVENTS = ("pull_request", "pull_request_target")
 FILTER_KEYS = ("paths", "paths-ignore")
 # A filter written in flow style, e.g. `pull_request: {paths: [src/**]}`.
-FLOW_FILTER_RE = re.compile(r"(?<![\w-])(paths-ignore|paths)\s*:")
-FLOW_EVENT_RE = re.compile(r"(?<![\w-])(pull_request_target|pull_request)\s*:\s*\{([^}]*)\}")
+# Keys may be quoted (`{"pull_request": {"paths": [...]}}` is the JSON spelling).
+FLOW_FILTER_RE = re.compile(r"""(?<![\w-])(paths-ignore|paths)['"]?\s*:""")
+FLOW_EVENT_RE = re.compile(r"""(?<![\w-])(pull_request_target|pull_request)['"]?\s*:\s*\{""")
 
 
 def _strip_inline_comment(value):
@@ -60,18 +71,44 @@ def _strip_inline_comment(value):
     return (value[:index] if index != -1 else value).strip()
 
 
-def find_pr_path_filters(text):
-    """Return the sorted `event.key` filters on pull request triggers in `text`.
+def _flow_mapping_body(value, start):
+    """Return the inside of the flow mapping that opens at `value[start]`.
 
-    For example `["pull_request.paths"]`. An `on:` written as a scalar or a
-    list (`on: [push, pull_request]`) cannot carry a filter.
+    None when it does not close on this line: the rest is on later lines, which
+    the reader does not join.
+    """
+    depth = 0
+    quote = None
+    for index in range(start, len(value)):
+        char = value[index]
+        if quote:
+            if char == quote:
+                quote = None
+        elif char in "'\"":
+            quote = char
+        elif char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                return value[start + 1 : index]
+    return None
+
+
+def _scan_on(text):
+    """Return (filters, unreadable) for the `on:` block of the workflow `text`.
+
+    `filters` is the set of `event.key` filters on pull request triggers.
+    `unreadable` lists, in file order, what the reader could not follow.
     """
     found = set()
+    unreadable = []
+    seen_on = False
     in_on = False
     child_indent = None
     event = None
     event_indent = None
-    for raw in text.splitlines():
+    for number, raw in enumerate(text.lstrip("\ufeff").splitlines(), 1):
         line = raw.rstrip()
         if not line.strip() or line.lstrip().startswith("#"):
             continue
@@ -85,15 +122,33 @@ def find_pr_path_filters(text):
             in_on = False
         match = KEY_RE.match(line)
         if match is None:
+            # A trigger, or a line inside a pull request trigger, that is
+            # neither `key:` nor a list item. Other triggers may hold any text
+            # (a `workflow_call` input description).
+            if in_on and indent > 0 and not line.lstrip().startswith("-"):
+                if child_indent is None:
+                    child_indent = indent
+                if indent == child_indent or event is not None:
+                    unreadable.append(f"line {number} `{line.strip()}` is not a `key:` line")
             continue
         key = match.group("key")
         value = _strip_inline_comment(match.group("value") or "")
         if indent == 0:
             in_on = key == "on"
             child_indent = None
-            if in_on and value:
+            if in_on:
+                seen_on = True
+                if value.startswith("*"):
+                    unreadable.append(
+                        f"line {number} `on` takes its value from the anchor `{value}`"
+                    )
+                if value.startswith("{") and _flow_mapping_body(value, 0) is None:
+                    unreadable.append(
+                        f"line {number} `on` opens a flow mapping that ends on a later line"
+                    )
                 for flow in FLOW_EVENT_RE.finditer(value):
-                    for filt in FLOW_FILTER_RE.finditer(flow.group(2)):
+                    body = _flow_mapping_body(value, flow.end() - 1)
+                    for filt in FLOW_FILTER_RE.finditer(body or ""):
                         found.add(f"{flow.group(1)}.{filt.group(1)}")
             continue
         if not in_on:
@@ -103,12 +158,40 @@ def find_pr_path_filters(text):
         if event is None:
             if indent == child_indent and key in PR_EVENTS:
                 event, event_indent = key, indent
+                if value.startswith("*"):
+                    unreadable.append(
+                        f"line {number} `{key}` takes its value from the anchor `{value}`"
+                    )
+                if value.startswith("{") and _flow_mapping_body(value, 0) is None:
+                    unreadable.append(
+                        f"line {number} `{key}` opens a flow mapping that ends on a later line"
+                    )
                 for filt in FLOW_FILTER_RE.finditer(value):
                     found.add(f"{key}.{filt.group(1)}")
             continue
         if key in FILTER_KEYS:
             found.add(f"{event}.{key}")
-    return sorted(found)
+    if not seen_on:
+        unreadable.append("no `on:` key at column 0")
+    return found, unreadable
+
+
+def find_pr_path_filters(text):
+    """Return the sorted `event.key` filters on pull request triggers in `text`.
+
+    For example `["pull_request.paths"]`. An `on:` written as a scalar or a
+    list (`on: [push, pull_request]`) cannot carry a filter.
+    """
+    return sorted(_scan_on(text)[0])
+
+
+def find_unreadable_triggers(text):
+    """Return what the reader could not follow in the `on:` block of `text`.
+
+    An empty list means `find_pr_path_filters` saw every pull request trigger.
+    Anything else means a filter may be there unseen.
+    """
+    return _scan_on(text)[1]
 
 
 def load_exceptions(path):
@@ -145,7 +228,14 @@ def check_directory(directory, exceptions):
     violations = []
     filtered = set()
     for path in find_workflow_files(directory):
-        filters = find_pr_path_filters(path.read_text(encoding="utf-8"))
+        found, unreadable = _scan_on(path.read_text(encoding="utf-8"))
+        filters = sorted(found)
+        if unreadable:
+            violations.append(
+                f"{path}: cannot read the `on:` block ({'; '.join(unreadable)}), so a "
+                f"pull request path filter may be there unseen -- write `on:` at column "
+                f"0 with each trigger and each of its keys on a line of its own"
+            )
         if not filters:
             continue
         filtered.add(path.name)

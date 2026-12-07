@@ -153,7 +153,7 @@ python3 scripts/check-workflow-permissions.py .github/workflows
 python3 scripts/check-workflow-path-filters.py .github/workflows --exceptions .github/path-filter-exceptions.txt
 ```
 
-[#412](https://github.com/tuna-os/.github/issues/412): a check runs on every pull request. A `paths:` filter under `pull_request:` is a hand-kept list of the check's inputs, and a pull request that changes an input it misses passes the check by not running it. A workflow may keep such a filter only when `.github/path-filter-exceptions.txt` names it with a reason. The checker also fails on a stale entry. `project-starter/scripts/` holds a byte-identical copy, and `project-starter/.github/path-filter-exceptions.txt` is the starter's list.
+[#412](https://github.com/tuna-os/.github/issues/412): a check runs on every pull request. A `paths:` filter under `pull_request:` is a hand-kept list of the check's inputs, and a pull request that changes an input it misses passes the check by not running it. A workflow may keep such a filter only when `.github/path-filter-exceptions.txt` names it with a reason. The checker also fails on a stale entry. It has no YAML parser, so it fails on an `on:` block it cannot read (a trigger aliased to an anchor, a flow mapping split over lines, indented top-level keys) and does not count that block as "no filter" ([#419](https://github.com/tuna-os/.github/issues/419)). `project-starter/scripts/` holds a byte-identical copy, and `project-starter/.github/path-filter-exceptions.txt` is the starter's list.
 
 ## `.claude/skills/hive-contribute/`
 
