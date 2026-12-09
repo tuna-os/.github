@@ -34,7 +34,7 @@ The established validation scripts below are dependency-free (written using Pyth
 | [`arch-plan.py`](#4-arch-planpy) | Validates architecture input matrix (`x86_64`, `aarch64`) for Flatpak packaging | `scripts/` | `arch-plan-check.yml` |
 | [`auto-qa-tuner.mjs`](#5-auto-qa-tunermjs) | Self-tunes QA gate threshold parameters based on workflow outcome observations | `scripts/` | None: run it by hand. `script-self-tests.yml` runs its tests |
 | [`roadmap-index.py`](#6-roadmap-indexpy) | Verifies and regenerates `ROADMAP-INDEX.md` inventory against live GitHub API data | `scripts/` | `roadmap-index-automation.yml` |
-| [`check-workflow-path-filters.py`](#7-check-workflow-path-filterspy) | Fails on a pull request `paths:` filter that has no listed reason | `scripts/` (synced to `project-starter/scripts/`) | None yet: the step in `workflow-permissions-check.yml` waits on #412. `scripts/test_check_workflow_path_filters.py` holds its tests |
+| [`check-workflow-path-filters.py`](#7-check-workflow-path-filterspy) | Fails on a pull request `paths:` filter that has no listed reason | `scripts/` (synced to `project-starter/scripts/`) | `workflow-permissions-check.yml` (step `Check pull request path filters`). `script-self-tests.yml` runs its tests |
 | [`enrollment-report.py`](../organization/README.md) | Experimental read-only policy conformance report over local checkouts | `scripts/` | `enrollment-prototype-test.yml` (tests only) |
 
 ---
@@ -347,7 +347,7 @@ Each script's own test asserts that its two copies are byte-identical:
 | `check-renovate-automerge-policy.py` | `scripts/test-renovate-automerge-policy.py` | Yes — `renovate-policy-check.yml` lists both paths |
 | `check-workflow-action-pins.py` | `scripts/test_check_workflow_action_pins.py` | Yes — `workflow-action-pin-check.yml` has no paths filter |
 | `check-workflow-permissions.py` | `scripts/test_check_workflow_permissions.py` | Yes — `script-self-tests.yml` lists `project-starter/scripts/**` |
-| `check-workflow-path-filters.py` | `scripts/test_check_workflow_path_filters.py` | Not yet — the test joins `script-self-tests.yml` and that filter is dropped under #412 |
+| `check-workflow-path-filters.py` | `scripts/test_check_workflow_path_filters.py` | Yes: `script-self-tests.yml` runs on every pull request |
 
 - You can manually verify file synchronization at any time using `cmp` or `diff`:
   ```bash
