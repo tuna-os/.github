@@ -60,11 +60,22 @@ jobs:
       - name: Check workflow action pins
         run: python3 scripts/check-workflow-action-pins.py .github/workflows
 
+  # Enforces tuna-os/.github#412: a workflow runs on every pull request unless
+  # .github/path-filter-exceptions.txt gives the reason it may not.
+  workflow-path-filters:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check pull request path filters
+        run: python3 scripts/check-workflow-path-filters.py .github/workflows --exceptions .github/path-filter-exceptions.txt
+
   # Make this the sole required branch-protection check. Add every mandatory
   # job to needs; optional E2E jobs must report success or skipped.
   required-checks:
     if: always()
-    needs: [validate, renovate-policy, workflow-permissions, workflow-action-pins]
+    needs: [validate, renovate-policy, workflow-permissions, workflow-action-pins, workflow-path-filters]
     runs-on: ubuntu-26.04
     steps:
       - name: Fail if a required job did not succeed

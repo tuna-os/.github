@@ -16,17 +16,6 @@ on:
       - '.github/workflows/enrollment-prototype-test.yml'
   pull_request:
     branches: [main]
-    paths:
-      - 'organization/**'
-      - 'ROADMAP-INDEX.md'
-      - 'scripts/enrollment-report.py'
-      - 'scripts/test_enrollment_report.py'
-      - 'scripts/check-workflow-permissions.py'
-      - 'scripts/test_check_workflow_permissions.py'
-      - 'scripts/roadmap-index.py'
-      - 'scripts/test-roadmap-index.py'
-      - '.github/scripts/**'
-      - '.github/workflows/enrollment-prototype-test.yml'
   workflow_dispatch:
 
 permissions:
