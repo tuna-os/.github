@@ -21,13 +21,6 @@ on:
       - "project-starter/scripts/check-renovate-automerge-policy.py"
   pull_request:
     branches: [main]
-    paths:
-      - "renovate.json"
-      - "default.json"
-      - "project-starter/renovate.json"
-      - "scripts/check-renovate-automerge-policy.py"
-      - "scripts/test-renovate-automerge-policy.py"
-      - "project-starter/scripts/check-renovate-automerge-policy.py"
   workflow_dispatch:
 
 permissions:

@@ -12,13 +12,6 @@ on:
       - "tests/fixtures/**"
   pull_request:
     branches: [main]
-    paths:
-      - ".github/actions/**"
-      - ".github/scripts/**"
-      - ".github/workflows/script-self-tests.yml"
-      - "scripts/**"
-      - "project-starter/scripts/**"
-      - "tests/fixtures/**"
   workflow_dispatch:
 
 permissions:
@@ -47,6 +40,7 @@ jobs:
             scripts/test-renovate-automerge-policy.py \
             scripts/test-roadmap-index.py \
             scripts/test_check_workflow_action_pins.py \
+            scripts/test_check_workflow_path_filters.py \
             scripts/test_check_workflow_permissions.py \
             .github/scripts/test_ci_contract.py \
             .github/scripts/test_fork_safety.py \
