@@ -28,7 +28,7 @@ A curated, copyable baseline for TunaOS projects. It distils the practices that 
 | `actions-security.yml` + `actions.lock` | CI gate: `gh actions-lock --verify` checks that the lockfile pins every action to a commit; zizmor fails on any workflow security finding. Run `gh actions-lock` after you change a `uses:` line | [GitHub lockfiles](https://docs.github.com/en/actions/how-tos/secure-your-work/lock-workflow-dependencies) |
 | `scripts/check-workflow-permissions.py` | CI gate: fails the build if any workflow omits a top-level `permissions:` block, so jobs inherit the least-privilege scope (tuna-os/.github#155) | tuna-os/.github#155 |
 | `scripts/check-workflow-action-pins.py` | CI gate: rejects mutable action and reusable workflow references that `actions.lock` does not pin | tuna-os/.github#285 |
-| `scripts/check-workflow-path-filters.py` + `.github/path-filter-exceptions.txt` | Gate: fails when a workflow skips pull requests by path and the exceptions file gives no reason. `ci.yml` does not run it yet (tuna-os/.github#412) | tuna-os/.github#412 |
+| `scripts/check-workflow-path-filters.py` + `.github/path-filter-exceptions.txt` | CI gate: the `workflow-path-filters` job in `ci.yml` fails when a workflow skips pull requests by path and the exceptions file gives no reason | tuna-os/.github#412 |
 | `scripts/check-renovate-automerge-policy.py` | CI gate: fails the build if `renovate.json` would automerge a major update, even via rule layering (tuna-os/.github#12) | tuna-os/tunaOS#1636 |
 | `flatpak-remote.yml` | Build an OCI Flatpak and update a hosted remote index | tuna-os/docs |
 | `docs-artifacts.yml` | Turn validated screenshots or walkthroughs into versioned docs | tunaOS → docs |
