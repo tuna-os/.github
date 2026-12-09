@@ -2,11 +2,10 @@
 """Exercise publish-flatpak.yml's inline rolling-channel guards.
 
 tuna-os/Tavern#195: the rolling channel -- the arch-independent ``:latest`` image
-and the central Flatpak index -- must be skipped on a release-tag dispatch.
-publish-flatpak.yml enforces that with two inline guards:
-
-  * a bash ``if`` around the ``:latest`` push in the "Push OCI to registry" step,
-  * a GHA ``if:`` expression on the "Update central index" step.
+-- must be skipped on a release-tag dispatch. publish-flatpak.yml enforces that
+with a bash ``if`` around the ``:latest`` push in the "Push OCI to registry"
+step. The central Flatpak index used to be the other rolling write; the
+tuna-os remote is retired, so the workflow must have no index step at all.
 
 The unit test for publish-rolling-channel.py pins the *contract* (which writes
 are rolling-channel writes), but it never runs the workflow's *guards*: a
@@ -50,11 +49,12 @@ def _push_step(doc: dict) -> dict:
     raise AssertionError("step 'Push OCI to registry' not found")
 
 
-def _index_step(doc: dict) -> dict:
-    for step in _workflow_steps(doc):
-        if str(step.get("name", "")).startswith("Update central index"):
-            return step
-    raise AssertionError("step 'Update central index' not found")
+def _index_steps(doc: dict) -> list[dict]:
+    return [
+        step for step in _workflow_steps(doc)
+        if str(step.get("name", "")).startswith("Update central index")
+        or "publish-flatpak-index" in str(step.get("uses", ""))
+    ]
 
 
 def _latest_guard_line(run_block: str) -> str:
@@ -93,31 +93,6 @@ def _bash_guard_runs(guard_line: str, github_ref: str, arch: str, primary: str) 
     return result.stdout.strip() == "run"
 
 
-def _gha_if_runs(expr: str, github_ref: str) -> bool:
-    """Evaluate a publish-flatpak.yml rolling-guard GHA ``if:`` expression.
-
-    Handles the subset the workflow uses (``!`` prefix and
-    ``startsWith(github.ref, 'literal')``). Anything else raises, so a guard that
-    drifts past this expression form fails the test loudly rather than passing.
-    """
-    text = expr.strip()
-    if text.startswith("${{"):
-        text = text[len("${{"):].strip()
-    if text.endswith("}}"):
-        text = text[:-2].strip()
-    return _eval_gha_expr(text, github_ref)
-
-
-def _eval_gha_expr(expr: str, github_ref: str) -> bool:
-    expr = expr.strip()
-    if expr.startswith("!"):
-        return not _eval_gha_expr(expr[1:].strip(), github_ref)
-    if expr.startswith("startsWith(") and "github.ref" in expr:
-        literal = expr.split("'", 1)[1].rsplit("'", 1)[0]
-        return github_ref.startswith(literal)
-    raise AssertionError(f"unsupported GHA if expression in guard: {expr!r}")
-
-
 def _check(guard_name: str, runs, ref: str, should_run: bool) -> str | None:
     actually = runs(ref)
     if actually != should_run:
@@ -133,28 +108,14 @@ def main() -> int:
 
     push_step = _push_step(doc)
     guard_line = _latest_guard_line(push_step.get("run", ""))
-    index_step = _index_step(doc)
-    if_expr = index_step.get("if")
-    if not if_expr:
-        raise AssertionError("central index step has no if: expression")
-
     failures: list[str] = []
+    if _index_steps(doc):
+        failures.append("publish-flatpak.yml updates the retired tuna-os central index")
     # Rolling :latest push: skip on a tag, run (from primary) on a branch.
     for ref, should_run in ((TAG_REF, False), (BRANCH_REF, True)):
         problem = _check(
             ":latest guard",
             lambda r, ref=ref: _bash_guard_runs(guard_line, r, "x86_64", "x86_64"),
-            ref,
-            should_run,
-        )
-        if problem:
-            failures.append(problem)
-
-    # Central index: skip on a tag, run on a branch.
-    for ref, should_run in ((TAG_REF, False), (BRANCH_REF, True)):
-        problem = _check(
-            "central-index guard",
-            lambda r, ref=ref: _gha_if_runs(if_expr, r),
             ref,
             should_run,
         )
@@ -171,7 +132,7 @@ def main() -> int:
             print(f"  - {f}")
         return 1
 
-    print("OK: :latest and central-index guards skip on refs/tags/*, run otherwise.")
+    print("OK: the :latest guard skips on refs/tags/*, runs otherwise; no central-index step.")
     return 0
 
 

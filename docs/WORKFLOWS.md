@@ -50,7 +50,7 @@ Other workflows already use versioned labels managed by Renovate.
 | PR Reminders | [`reusable-pr-nudges.yml`](../.github/workflows/reusable-pr-nudges.yml) | Advisory reminders from the files a PR touches | none (all optional) |
 | Add Help Wanted Label | [`reusable-add-help-wanted.yml`](../.github/workflows/reusable-add-help-wanted.yml) | Labels unassigned issues with `help wanted` | none |
 | Release Verification | [`reusable-release-verification.yml`](../.github/workflows/reusable-release-verification.yml) | Fails unless a published release's tag, assets and checksums match a declared contract | `release-tag`, `expected-commit`, `expected-artifacts` |
-| Publish Flatpak | [`publish-flatpak.yml`](../.github/workflows/publish-flatpak.yml) | Build → GHCR → central index pipeline | `app-id`, `manifest-path`, `repo-name` (+ `FLATPAK_INDEX_DEPLOY_KEY` secret) |
+| Publish Flatpak | [`publish-flatpak.yml`](../.github/workflows/publish-flatpak.yml) | Build → GHCR → release assets for FlatPark (the tuna-os central index is retired and no longer updated) | `app-id`, `manifest-path`, `repo-name` |
 
 Inputs are grouped by responsibility below. `type` is the workflow-call input
 type; `required: true` inputs must be supplied by every caller.
@@ -398,6 +398,13 @@ produces those outputs from `.github/release-artifacts.json`.
 
 ### publish-flatpak.yml
 
+> **The central index is retired (2026-12-09).** The tuna-os Flatpak remote
+> (`tunaos.org/flatpak`) is not used; TunaOS apps ship on
+> [FlatPark](https://flatpark.org), which repackages the `app-tarball`
+> release assets. This workflow no longer updates the index on any ref; the
+> index rows, secrets and Notes below about it are historical. The two index
+> secrets are still declared, unused, so existing callers keep validating.
+
 **Purpose.** Canonical build → GHCR → central index pipeline for tuna-os flatpak
 apps (tuna-os/tunaOS#1183). Callers keep their own `on:` trigger (publish cadence
 differs per repo — tags-only, main+tags, PR-gated builds) and become a thin job
@@ -420,7 +427,7 @@ central index or `:latest` (see Notes below).
 | `generate-cargo-sources` | boolean | no | `false` | Run `flatpak-cargo-generator` against `cargo-lock-path` before building. The generator is pinned to a reviewed upstream commit and SHA-256-verified before it runs; bump both values in the step together. |
 | `cargo-lock-path` | string | no | `Cargo.lock` | Cargo lock file path for the generator. |
 | `cargo-sources-output` | string | no | `build-aux/cargo-sources.json` | Output path for the generated cargo sources. |
-| `publish` | boolean | no | `true` | Push to GHCR and update the index. On a tag ref, push to GHCR only (see Notes below). Set `false` for build-only validation (e.g. on `pull_request`). |
+| `publish` | boolean | no | `true` | Push to GHCR (the index is retired and never updated). On a tag ref, `:latest` is skipped (see Notes below). Set `false` for build-only validation (e.g. on `pull_request`). |
 | `registry` | string | no | `ghcr.io` | Registry host. |
 
 **Secrets.**

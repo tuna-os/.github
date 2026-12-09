@@ -1,5 +1,11 @@
 # update-flatpak-index
 
+> **Retired (2026-12-09).** The tuna-os Flatpak remote (`tunaos.org/flatpak`)
+> is retired; TunaOS apps ship on [FlatPark](https://flatpark.org) only. No
+> workflow in the org should call this action any more, and
+> `publish-flatpak.yml` no longer does. It stays here, unchanged, so pinned
+> callers and the frozen index can still be repaired; do not adopt it.
+
 Canonical, single-source copy of `update-index.py` (tuna-os/tunaos#1183: the
 script was byte-copied — identical git blob `127aed10...` — across 8 repos,
 each independently drifting).

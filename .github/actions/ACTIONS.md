@@ -28,9 +28,9 @@ Cross-repository callers pin a complete commit SHA and keep it current through R
 | **Flatpak Copy-Up** | [`.github/actions/flatpak-copy-up`](flatpak-copy-up/) | Copies the Flatpak installations of a container image into the writable layer when overlayfs cannot rename image-layer directories (EXDEV). | — |
 | **Count Ratchet** | [`.github/actions/count-ratchet`](count-ratchet/) | Holds regex- or command-counted metrics at a budget that only goes down: fails over budget, fails on slack with the exact new budget, and blocks pull requests that raise a budget without the `ratchet-raise` label. | [README](count-ratchet/README.md) |
 | **Fork Safety Check** | [`.github/actions/fork-safety-check`](fork-safety-check/) | Verifies that `pull_request` workflows declare permissions, avoid unsafe triggers (`pull_request_target`), and protect write steps. | — |
-| **Publish Flatpak OCI Index** | [`.github/actions/publish-flatpak-index`](publish-flatpak-index/) | Wraps `update-flatpak-index` with clone, commit, and push-with-retry against `tuna-os/docs` to avoid concurrency races among publishers. | [README](publish-flatpak-index/README.md) |
+| **Publish Flatpak OCI Index** (retired) | [`.github/actions/publish-flatpak-index`](publish-flatpak-index/) | Retired with the tuna-os Flatpak remote; do not adopt. Wraps `update-flatpak-index` with clone, commit, and push-with-retry against `tuna-os/docs` to avoid concurrency races among publishers. | [README](publish-flatpak-index/README.md) |
 | **Simplified Technical English Lint** | [`.github/actions/ste-lint`](ste-lint/) | Lints Markdown prose against ASD-STE100 rules using a configurable per-repository budget and advisory PR annotations. | [README](ste-lint/README.md) |
-| **Update Flatpak OCI Index** | [`.github/actions/update-flatpak-index`](update-flatpak-index/) | Updates a Flatpak `index/static` file from an OCI layout directory with digest, architecture, and AppStream metadata. | [README](update-flatpak-index/README.md) |
+| **Update Flatpak OCI Index** (retired) | [`.github/actions/update-flatpak-index`](update-flatpak-index/) | Retired with the tuna-os Flatpak remote; do not adopt. Updates a Flatpak `index/static` file from an OCI layout directory with digest, architecture, and AppStream metadata. | [README](update-flatpak-index/README.md) |
 
 ---
 

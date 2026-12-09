@@ -1,5 +1,11 @@
 # publish-flatpak-index
 
+> **Retired (2026-12-09).** The tuna-os Flatpak remote (`tunaos.org/flatpak`)
+> is retired; TunaOS apps ship on [FlatPark](https://flatpark.org) only. No
+> workflow in the org should call this action any more, and
+> `publish-flatpak.yml` no longer does. It stays here, unchanged, so pinned
+> callers and the frozen index can still be repaired; do not adopt it.
+
 Wraps [`update-flatpak-index`](../update-flatpak-index) with the clone,
 commit, and push against `tuna-os/docs` — with a retry loop, because that
 push routinely loses a race.
