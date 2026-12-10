@@ -1,8 +1,9 @@
 name: Publish Flatpak (reusable)
 
-# Canonical build -> GHCR -> central index pipeline for tuna-os flatpak apps
-# (tuna-os/tunaos#1183 recommendation #2, following the publish-flatpak-index
-# action added for tunaos#2104). Callers keep their own `on:` trigger block
+# Canonical build -> GHCR -> release-asset pipeline for tuna-os flatpak apps
+# (tuna-os/tunaos#1183 recommendation #2). It no longer updates the central
+# index of the tuna-os Flatpak remote (tunaos.org/flatpak), which is retired:
+# TunaOS apps ship on FlatPark, from the `app-tarball` release assets. Callers keep their own `on:` trigger block
 # (publish cadence differs per repo -- tags-only, main+tags, PR-gated builds,
 # etc.) and become a thin job that `uses:` this with `secrets: inherit`.
 #
@@ -10,9 +11,9 @@ name: Publish Flatpak (reusable)
 # the ceiling every job inherits (a job may only be downgraded from it), so it
 # is the minimum `build-oci` needs (`contents: read`); `packages: write` and
 # `contents: write` are granted only on the `publish` and `release-bundles`
-# jobs that genuinely need them. The workflow declares the secrets it uses
-# (`FLATPAK_INDEX_DEPLOY_KEY`, the write deploy key on tuna-os/docs, and the
-# legacy `FLATPAK_INDEX_TOKEN` PAT, read only when the key is absent) rather
+# jobs that genuinely need them. It still declares `FLATPAK_INDEX_DEPLOY_KEY`
+# and `FLATPAK_INDEX_TOKEN` so existing callers that pass them keep working,
+# but reads neither any more. Callers pass named secrets rather
 # than `secrets: inherit`, and callers are encouraged to pass named secrets
 # too -- `secrets: inherit` still forwards every caller secret, this workflow
 # only ever reads the ones it declares.
@@ -119,7 +120,7 @@ on:
         type: string
         default: build-aux/cargo-sources.json
       publish:
-        description: Push to GHCR and update the central index. Set false for build-only validation (e.g. on pull_request).
+        description: Push to GHCR. Set false for build-only validation (e.g. on pull_request). The retired central index is never updated.
         required: false
         type: boolean
         default: true
@@ -128,6 +129,7 @@ on:
         type: string
         default: ghcr.io
     secrets:
+      # Unused: kept so callers that still pass them do not fail validation.
       FLATPAK_INDEX_DEPLOY_KEY:
         required: false
       FLATPAK_INDEX_TOKEN:
@@ -371,21 +373,10 @@ jobs:
             skopeo copy "oci:${dir}" "docker://${IMAGE_REGISTRY}/${IMAGE_REPO}:latest"
           fi
 
-      # One publish-flatpak-index call per arch in the plan (only x86_64/aarch64
-      # exist today across every tuna-os app) -- each call is its own
-      # independent clone/retry/push cycle, same as before consolidation. The
-      # index serves :latest, so this is the rolling channel and is skipped on
-      # a release-tag dispatch (tuna-os/Tavern#195).
-      - name: Update central index — ${{ matrix.arch }}
-        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
-        uses: $/.github/actions/publish-flatpak-index
-        with:
-          oci-dir: oci-${{ matrix.arch }}
-          repo-name: ${{ inputs.repo-name }}
-          registry: ${{ inputs.registry }}
-          tags: latest
-          ssh-key: ${{ secrets.FLATPAK_INDEX_DEPLOY_KEY }}
-          token: ${{ secrets.FLATPAK_INDEX_TOKEN }}
+      # No central-index step: the tuna-os Flatpak remote (tunaos.org/flatpak,
+      # its index in tuna-os/docs) is retired. TunaOS apps ship on FlatPark
+      # (attach-bundles + app-tarball on a tag). The index is frozen at its
+      # last entries and not deleted.
 
   release-bundles:
     name: Attach bundles to release
