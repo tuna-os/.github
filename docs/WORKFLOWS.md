@@ -400,7 +400,7 @@ jobs:
   unit-tests-check:
     name: Unit Tests
     needs: test
-    if: always() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
+    if: ${{ !cancelled() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
     runs-on: ubuntu-slim
     timeout-minutes: 5
     steps:
@@ -416,7 +416,11 @@ jobs:
 - **Required check names.** A job in a called workflow reports as
   `<caller job> / <job>`, so it cannot carry an existing required context such
   as `Unit Tests`. Report that context from a job in the entry workflow. The
-  form above runs no runner when the gated job passes or is skipped. The
+  form above runs no runner when the gated job passes or is skipped. Use
+  `!cancelled()`, not `always()`: when a newer push cancels a run, an
+  `always()` job still waits for a runner, and the newer run waits in the
+  concurrency group behind it (seen on tuna-os/tunaOS#5688). The merge queue,
+  or the newer run, reports the context again. The
   alternative is one aggregate `required-checks` job (`if: always()`, fails
   unless every `needs` result is `success` or `skipped`), but each such job
   takes a runner on every run.
