@@ -100,6 +100,14 @@ dispatches. Agents must not re-dispatch a build that is still running.
 6. A schedule runs at most daily unless the job takes under a minute.
 7. On merge-queue repositories, agents do not merge main into a pull request
    unless the pull request conflicts or needs a fix that has landed on main.
+8. Jobs that do not need to run on a draft skip it with
+   `if: github.event_name != 'pull_request' || !github.event.pull_request.draft`,
+   and the `pull_request` trigger lists `ready_for_review`.
+9. When several workflows run on every pull request, use one entry workflow
+   (`pr.yml`) that runs the shared
+   [`reusable-pr-changes.yml`](WORKFLOWS.md#reusable-pr-changesyml) once and
+   calls the others as `workflow_call` jobs. Keep required check contexts as
+   jobs in the entry workflow.
 
 ## Snippet: heavy jobs only on the top of a stack or in the merge group
 
