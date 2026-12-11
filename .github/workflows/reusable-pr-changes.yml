@@ -1,0 +1,115 @@
+name: PR changes (reusable)
+
+# One `changes` job for a repository's pull request entry workflow. It runs
+# dorny/paths-filter once and hands the result to the jobs that need it, so
+# that path decisions are made inside the workflow and not with `on.paths`.
+#
+# Why not `on.paths`: a workflow that a path filter skips does not report at
+# all. When it holds a required check, the pull request waits on that check
+# forever (docs/ci-cost.md, fact 4). A job that is skipped by its `if:`
+# reports Skipped, and Skipped satisfies a required check.
+#
+# The job runs only on `pull_request`. On every other event (merge_group,
+# push, schedule, workflow_dispatch) it is skipped, `detected` is empty, and
+# the callers must run in full. A failed detection also leaves `detected`
+# empty, so a broken filter runs the gated jobs and never skips them.
+#
+# Caller pattern (see docs/WORKFLOWS.md#reusable-pr-changesyml):
+#
+#   changes:
+#     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+#     permissions:
+#       contents: read
+#       pull-requests: read
+#     uses: tuna-os/.github/.github/workflows/reusable-pr-changes.yml@<sha> # main
+#     with:
+#       filters: |
+#         docs:
+#           - 'docs/**'
+#   build:
+#     needs: changes
+#     if: >-
+#       !cancelled() &&
+#       (github.event_name != 'pull_request' || !github.event.pull_request.draft) &&
+#       (needs.changes.outputs.detected != 'true' ||
+#        contains(needs.changes.outputs.changes, '"docs"'))
+
+on:
+  workflow_call:
+    inputs:
+      filters:
+        description: >-
+          dorny/paths-filter filters (YAML), matched with the `some`
+          quantifier: a file matches a filter when it matches any pattern.
+        required: false
+        type: string
+        default: ''
+      every-filters:
+        description: >-
+          More filters (YAML), matched with the `every` quantifier: a file
+          matches a filter only when it matches all patterns. Use this for
+          "anything except" filters such as `['!**/*.md', '!docs/**']`.
+          Filter names must not repeat names in `filters`.
+        required: false
+        type: string
+        default: ''
+    outputs:
+      detected:
+        description: >-
+          'true' when detection ran and succeeded. Empty on events other than
+          pull_request and when detection failed: run everything then.
+        value: ${{ jobs.changes.outputs.detected }}
+      changes:
+        description: >-
+          JSON array of the filter names that matched, for example
+          '["docs","lint"]'. Test a name with
+          contains(needs.<job>.outputs.changes, '"<name>"'), which is safe
+          when the output is empty.
+        value: ${{ jobs.changes.outputs.changes }}
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    name: Detect changes
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # dorny/paths-filter lists the pull request's files through the API;
+      # no checkout is needed.
+      pull-requests: read
+    outputs:
+      detected: ${{ steps.merge.outputs.detected }}
+      changes: ${{ steps.merge.outputs.changes }}
+    steps:
+      - name: Detect changes (some)
+        id: some
+        if: inputs.filters != ''
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: ${{ inputs.filters }}
+
+      - name: Detect changes (every)
+        id: every
+        if: inputs.every-filters != ''
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          predicate-quantifier: every
+          filters: ${{ inputs.every-filters }}
+
+      # Runs only when every step above succeeded, so a failed detection
+      # leaves `detected` empty.
+      - name: Merge results
+        id: merge
+        env:
+          SOME: ${{ steps.some.outputs.changes || '[]' }}
+          EVERY: ${{ steps.every.outputs.changes || '[]' }}
+        run: |
+          set -euo pipefail
+          changes=$(jq -cn --argjson a "$SOME" --argjson b "$EVERY" '$a + $b | unique')
+          echo "changes=$changes" >> "$GITHUB_OUTPUT"
+          echo "detected=true" >> "$GITHUB_OUTPUT"
+          echo "Matched filters: $changes" >> "$GITHUB_STEP_SUMMARY"

@@ -26,6 +26,7 @@ See [`AGENTS.md`](../AGENTS.md) for the different propagation mechanisms.
   - [reusable-scorecard](#reusable-scorecardyml)
   - [reusable-first-contributor](#reusable-first-contributoryml)
   - [reusable-pr-nudges](#reusable-pr-nudgesyml)
+  - [reusable-pr-changes](#reusable-pr-changesyml)
   - [reusable-add-help-wanted](#reusable-add-help-wantedyml)
   - [reusable-release-verification](#reusable-release-verificationyml)
   - [publish-flatpak](#publish-flatpakyml)
@@ -48,6 +49,7 @@ Other workflows already use versioned labels managed by Renovate.
 | Scorecard supply-chain security | [`reusable-scorecard.yml`](../.github/workflows/reusable-scorecard.yml) | Runs OpenSSF Scorecard | none (all optional) |
 | First Contributor Greetings | [`reusable-first-contributor.yml`](../.github/workflows/reusable-first-contributor.yml) | Greets first-time issue/PR authors | none (all optional) |
 | PR Reminders | [`reusable-pr-nudges.yml`](../.github/workflows/reusable-pr-nudges.yml) | Advisory reminders from the files a PR touches | none (all optional) |
+| PR changes | [`reusable-pr-changes.yml`](../.github/workflows/reusable-pr-changes.yml) | One `changes` job for a PR entry workflow: path decisions in the workflow, not `on.paths`; documents the draft-skip and cancel rules | none (all optional) |
 | Add Help Wanted Label | [`reusable-add-help-wanted.yml`](../.github/workflows/reusable-add-help-wanted.yml) | Labels unassigned issues with `help wanted` | none |
 | Release Verification | [`reusable-release-verification.yml`](../.github/workflows/reusable-release-verification.yml) | Fails unless a published release's tag, assets and checksums match a declared contract | `release-tag`, `expected-commit`, `expected-artifacts` |
 | Publish Flatpak | [`publish-flatpak.yml`](../.github/workflows/publish-flatpak.yml) | Build → GHCR → release assets for FlatPark (the tuna-os central index is retired and no longer updated) | `app-id`, `manifest-path`, `repo-name` |
@@ -319,6 +321,114 @@ via its `if:`. It checks out only `script-path` (sparse checkout) and reads the
 PR file list with `gh api --paginate` so a large PR cannot hide a path on page
 two — this works on forks because reading needs no write permission. If the
 script is missing it exits `0` and skips.
+
+### reusable-pr-changes.yml
+
+**Purpose.** The shared pull request rules, in one place. A repository with
+several workflows that fire on every pull request gets one entry workflow
+(`pr.yml`): it runs this `changes` job once, then calls the other workflows as
+`workflow_call` jobs, each gated on the paths outputs. The three rules:
+
+1. **Skip drafts.** Each gated job has
+   `if: github.event_name != 'pull_request' || !github.event.pull_request.draft`,
+   and the `pull_request` trigger lists `ready_for_review`, so marking the
+   pull request ready starts the full run.
+2. **Cancel only superseded pull request runs.**
+   `concurrency: group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}`
+   with `cancel-in-progress: ${{ github.event_name == 'pull_request' }}`. Push,
+   merge_group and schedule runs are never cancelled.
+3. **Path filters in a `changes` job, never in `on.paths`.** A workflow that a
+   path filter skips does not report, and a required check that never reports
+   blocks the pull request. A job skipped by its `if:` reports Skipped, which
+   satisfies a required check.
+
+The job runs only on `pull_request`. On other events, and when detection
+fails, `detected` is empty and the callers must run in full.
+
+**Inputs.**
+
+| Input | Type | Required | Default | When to change it |
+|---|---|---|---|---|
+| `filters` | string | no | `''` | dorny/paths-filter filters (YAML), `some` quantifier: a file matches when it matches any pattern. |
+| `every-filters` | string | no | `''` | Filters with the `every` quantifier, for "anything except" filters such as `['!**/*.md', '!docs/**']`. Names must not repeat names in `filters`. |
+
+**Outputs.** `detected` is `'true'` when detection ran and succeeded.
+`changes` is a JSON array of the matched filter names. Test a name with
+`contains(needs.changes.outputs.changes, '"<name>"')`; this is safe when the
+output is empty.
+
+**Usage.**
+
+```yaml
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  changes:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: tuna-os/.github/.github/workflows/reusable-pr-changes.yml@<sha> # main
+    with:
+      filters: |
+        test:
+          - 'src/**'
+      every-filters: |
+        lint:
+          - '!**/*.md'
+
+  test:
+    needs: changes
+    if: >-
+      !cancelled() &&
+      (github.event_name != 'pull_request' || !github.event.pull_request.draft) &&
+      (needs.changes.outputs.detected != 'true' ||
+       contains(needs.changes.outputs.changes, '"test"'))
+    uses: ./.github/workflows/test.yml
+
+  # Reports the required context `Unit Tests`. It is skipped (which passes)
+  # when `test` succeeded or was skipped, and runs and fails otherwise.
+  unit-tests-check:
+    name: Unit Tests
+    needs: test
+    if: always() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    steps:
+      - env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | select(.value.result | IN("success","skipped") | not) | "\(.key): \(.value.result)"' <<<"$NEEDS"
+          exit 1
+```
+
+**Notes.**
+
+- **Required check names.** A job in a called workflow reports as
+  `<caller job> / <job>`, so it cannot carry an existing required context such
+  as `Unit Tests`. Report that context from a job in the entry workflow. The
+  form above runs no runner when the gated job passes or is skipped. The
+  alternative is one aggregate `required-checks` job (`if: always()`, fails
+  unless every `needs` result is `success` or `skipped`), but each such job
+  takes a runner on every run.
+- **Called workflow concurrency.** In a called workflow, `github.workflow` is
+  the caller's name. A called workflow with the same `concurrency` group as its
+  caller is cancelled as a deadlock. Give the called workflow a group with a
+  fixed prefix, for example `lint-${{ github.event.pull_request.number || github.ref }}`.
+- **merge_group and push.** Keep those triggers on the called workflows. The
+  entry workflow handles `pull_request` only.
+- **Permissions.** A called workflow gets at most the permissions of the
+  caller job. Grant each caller job what the called workflow's jobs declare
+  (for example `id-token: write` for an OIDC upload).
 
 ### reusable-add-help-wanted.yml
 

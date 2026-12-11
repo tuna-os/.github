@@ -38,6 +38,8 @@ workflows:
     '.github/workflows/reusable-lint.yml':
         - 'actions/checkout@v7.0.1'
         - 'homebrew/actions@2ebcf16054461267868620b1414507f3ccc765c1'
+    '.github/workflows/reusable-pr-changes.yml':
+        - 'dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d'
     '.github/workflows/reusable-pr-nudges.yml':
         - 'actions/checkout@v7.0.1'
     '.github/workflows/reusable-release-verification.yml': []
@@ -102,6 +104,11 @@ dependencies:
         commit: 'sha1-cf430e030ddbb5b0abf93d22962f4752f3646cd9'
         owner_id: 44036562
         repo_id: 192625955
+    'dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d':
+        ref: 'v4.0.3'
+        commit: 'sha1-ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d'
+        owner_id: 1588572
+        repo_id: 265601040
     'flatpak/flatpak-github-actions@v6.8':
         ref: 'v6.8'
         commit: 'sha1-79327416609af08178ad73b352877e51450790b3'
