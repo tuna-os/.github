@@ -2,7 +2,8 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "description": "Shared Renovate policy for every tuna-os repository. Repos consume it with \"extends\": [\"local>tuna-os/.github\"] and add only what is genuinely repo-specific (custom managers, per-package holds, postUpgradeTasks).",
   "extends": [
-    "config:recommended"
+    "config:recommended",
+    "local>tuna-os/.github:throttle"
   ],
   "platformAutomerge": true,
   "packageRules": [

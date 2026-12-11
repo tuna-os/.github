@@ -15,7 +15,7 @@ Organization-wide defaults, templates, and shared CI/CD tooling for the [`tuna-o
 | `project-starter/` | Copyable scaffold for new TunaOS repositories — see [`project-starter/README.md`](project-starter/README.md) |
 | `profile/README.md` | Public organization profile rendered on [`github.com/tuna-os`](https://github.com/tuna-os) |
 | `docs/` | Reference documentation for [reusable workflows](docs/WORKFLOWS.md), [validation scripts](docs/SCRIPTS.md), [observability guidelines](docs/OBSERVABILITY.md), and [CI cost](docs/ci-cost.md) |
-| `default.json`, `renovate.json` | Shared Renovate preset (`local>tuna-os/.github`) and this repository's Renovate configuration |
+| `default.json`, `throttle.json`, `renovate.json` | Shared Renovate preset (`local>tuna-os/.github`), the CI-load throttle it extends (`local>tuna-os/.github:throttle`, also usable on its own), and this repository's Renovate configuration |
 | `.claude/skills/` | Shared agent skills (`flatpak-oci-remote`, `hive-contribute`) |
 
 ## How Changes Propagate
