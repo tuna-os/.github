@@ -1,0 +1,36 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Org-wide Renovate throttle. The org shares one pool of 60 hosted-runner jobs, and dependency-bot PRs were ~845 runs (~6% of run-minutes) in the week to 2026-12-11. default.json extends this; a repo that extends config:recommended directly instead of the shared preset adds \"local>tuna-os/.github:throttle\" to get the same limits without the shared automerge policy.",
+  "timezone": "Etc/UTC",
+  "schedule": [
+    "after 6am and before 11am"
+  ],
+  "updateNotScheduled": false,
+  "prConcurrentLimit": 3,
+  "prHourlyLimit": 2,
+  "rebaseWhen": "conflicted",
+  "packageRules": [
+    {
+      "description": "One PR for every non-major update instead of one PR each. Repos that set their own groupName for a package later in packageRules still win for that package.",
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "pin",
+        "pinDigest",
+        "digest"
+      ],
+      "groupName": "all non-major dependencies",
+      "groupSlug": "all-non-major"
+    }
+  ],
+  "vulnerabilityAlerts": {
+    "description": "Security fixes skip the throttle: any time of day, ungrouped, no concurrency or hourly cap.",
+    "schedule": [
+      "at any time"
+    ],
+    "groupName": null,
+    "prConcurrentLimit": 0,
+    "prHourlyLimit": 0,
+    "minimumReleaseAge": null
+  }
+}
