@@ -1,0 +1,119 @@
+name: Codecov upload check (reusable)
+
+# Reports a codecov.yml that declares a coverage gate no workflow feeds.
+# Codecov never receives data in that repository, so the gate cannot run.
+#
+# Report-only by default: the check writes a warning and succeeds. This lets
+# each repository adopt the gate before its coverage upload is fixed, and it
+# keeps the result out of any required-check path. Set `enforce: true` after
+# the repository uploads a coverage report (tuna-os/.github#368).
+
+# Callers keep their own pull_request trigger, permissions and concurrency.
+# On a non-pull_request event (push, schedule, workflow_dispatch) the check
+# runs in full: it reads the checked-out tree, so it reports the state of that
+# tree on any trigger.
+
+on:
+  workflow_call:
+    inputs:
+      config-file:
+        description: Codecov configuration file to look for.
+        required: false
+        type: string
+        default: codecov.yml
+      workflows-dir:
+        description: Directory that holds the caller's workflow files.
+        required: false
+        type: string
+        default: .github/workflows
+      action:
+        description: >-
+          The upload action reference to look for, without its @ref. The
+          reference must be in a workflow under workflows-dir.
+        required: false
+        type: string
+        default: codecov/codecov-action
+      enforce:
+        description: >-
+          true fails the job on a codecov.yml with no upload; false writes a
+          warning and exits 0.
+        required: false
+        type: boolean
+        default: false
+      runs-on:
+        description: Runner label for the job.
+        required: false
+        type: string
+        default: ubuntu-26.04
+
+permissions:
+  contents: read
+
+jobs:
+  codecov-upload:
+    name: Codecov upload
+    runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check that a workflow uploads coverage
+        env:
+          CONFIG_FILE: ${{ inputs.config-file }}
+          WORKFLOWS_DIR: ${{ inputs.workflows-dir }}
+          ACTION: ${{ inputs.action }}
+          ENFORCE: ${{ inputs.enforce }}
+        run: |
+          bash <<'SH'
+          set -euo pipefail
+
+          if [ ! -e "$CONFIG_FILE" ]; then
+            echo "No $CONFIG_FILE; this repository does not declare a Codecov gate."
+            exit 0
+          fi
+          found=false
+          if [ -d "$WORKFLOWS_DIR" ]; then
+            # Match a uses: value that starts with "<action>@". The ref may be
+            # a tag, a branch or a full SHA, and it may be covered by
+            # actions.lock. A line that only comments the action out does not
+            # match. The action is passed as an awk variable, not inserted into
+            # a regular expression.
+            # One awk process reads the whole stream, so an early match is
+            # not lost to a later file's exit status. Keep reading after a
+            # match: exiting early would give the writer a broken pipe.
+            # `awk '1'` prints each file's last line with a newline, so two
+            # files cannot run together into a false match.
+            if find "$WORKFLOWS_DIR" -type f \( -name '*.yml' -o -name '*.yaml' \) \
+              -exec awk '1' {} + \
+              | awk -v action="$ACTION" '
+                /^[[:space:]]*(-[[:space:]]+)?uses:[[:space:]]+/ {
+                  line = $0
+                  sub(/^[[:space:]]*(-[[:space:]]+)?uses:[[:space:]]+/, "", line)
+                  if (index(line, action "@") == 1) { found = 1 }
+                }
+                END { exit(found ? 0 : 1) }
+              '; then
+              found=true
+            fi
+          fi
+
+          if [ "$found" = true ]; then
+            echo "$CONFIG_FILE is fed: a workflow under $WORKFLOWS_DIR references $ACTION."
+            exit 0
+          fi
+
+          if [ -d "$WORKFLOWS_DIR" ]; then
+            msg="$CONFIG_FILE exists but no workflow under $WORKFLOWS_DIR references $ACTION."
+          else
+            msg="$CONFIG_FILE exists but $WORKFLOWS_DIR does not, so no workflow can upload coverage."
+          fi
+          msg="$msg Codecov receives no coverage, so the declared gate never runs."
+          if [ "$ENFORCE" = "true" ]; then
+            echo "::error::$msg"
+            exit 1
+          fi
+          echo "::warning::$msg"
+          echo "Report-only for now. Fix the coverage upload, then set enforce: true (tuna-os/.github#368)."
+          SH
