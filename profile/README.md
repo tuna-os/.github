@@ -74,7 +74,7 @@ Built in this org and published on [FlatPark](https://flatpark.org) (Mariner and
 | [remora](https://github.com/tuna-os/remora) | Local package layering that survives image updates |
 | [wootc](https://github.com/tuna-os/wootc) | Installs a bootc Linux desktop from inside Windows, reversibly |
 | [installer](https://github.com/tuna-os/installer) | The native installers for bootc systems (GNOME, KDE, COSMIC, niri and XFCE), backed by the [fisherman](https://github.com/tuna-os/fisherman) service |
-| [bootsahi](https://github.com/tuna-os/bootsahi) | The Apple Silicon installer path for TunaOS-family bootc images |
+| [escape-hatch](https://github.com/tuna-os/escape-hatch) | Escape Hatch: move a Windows, macOS or Linux PC to TunaOS, or write a USB installer. Its `macos/` path is Bootsahi, the Apple Silicon installer |
 | [flatpak-index](https://github.com/tuna-os/flatpak-index) | The index behind the old TunaOS Flatpak remote, which TunaOS no longer uses (apps ship on FlatPark) |
 | [branding](https://github.com/tuna-os/branding) | Species marks for installers, ISOs and docs |
 
