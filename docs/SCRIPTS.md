@@ -257,6 +257,14 @@ tests, in the `Node self-tests` job of `script-self-tests.yml`.
 #### Purpose & Policy Background
 Regenerates and verifies the organization-wide `ROADMAP-INDEX.md` repository table against the live GitHub API ([tuna-os/.github#110](https://github.com/tuna-os/.github/issues/110)). It checks each active repository in the `tuna-os` organization to determine its real default branch and whether a `ROADMAP.md` exists on that branch.
 
+The same weekly pass also runs the report-only ROADMAP status check accepted on [tuna-os/remora#219](https://github.com/tuna-os/remora/issues/219) ([tuna-os/.github#421](https://github.com/tuna-os/.github/issues/421)). For every repository that has a roadmap on its default branch it reports:
+
+1. A table row whose same-repository `#N` issue is closed while the row status is not complete, or open while the row is marked complete.
+2. A `Current Quarter` heading that names a quarter that has ended.
+3. A `Last updated` date more than 90 days old.
+
+Findings are written to the GitHub Actions job summary (`$GITHUB_STEP_SUMMARY`) and to the generated `<!-- BEGIN GENERATED ROADMAP STATUS -->` section of `ROADMAP-INDEX.md`. They never change the exit code: a finding is not an error, and this is not a per-repository CI gate. Prose claims such as publisher paths or latest-release names remain outside the check.
+
 #### CLI Usage & Examples
 ```bash
 # Verify whether ROADMAP-INDEX.md matches current GitHub state (read-only)
@@ -270,9 +278,9 @@ python3 scripts/test-roadmap-index.py
 ```
 
 #### Exit Codes
-- `0`: Up to date (under `--check`), or successfully written (under `--write`).
-- `1`: Drift detected (table in `ROADMAP-INDEX.md` does not match live GitHub data).
-- `2`: Network or GitHub API error.
+- `0`: Up to date (under `--check`), or successfully written (under `--write`). Status findings do not change this.
+- `1`: Drift detected (table or generated status section in `ROADMAP-INDEX.md` does not match live GitHub data).
+- `2`: Network or GitHub API error (including an empty repository list).
 
 ---
 

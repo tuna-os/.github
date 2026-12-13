@@ -107,6 +107,12 @@ TunaOS ROADMAP drifted against a guess. The lesson is written into it:
 roadmap got stranded on the wrong branch while `dev` stayed unplanned. Resolve
 the default branch per repo rather than assuming.
 
+The same weekly script runs the report-only ROADMAP status check accepted on
+remora#219 (tuna-os/.github#421): same-repo `#N` state against a table row's
+status, an ended "Current Quarter" heading, and a "Last updated" date over 90
+days old. Findings go to the job summary and a generated `ROADMAP-INDEX.md`
+section; they never fail a workflow. Do not turn them into a per-repo gate.
+
 ## Checks
 
 ```bash

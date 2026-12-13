@@ -45,5 +45,5 @@ Inputs for reusable workflows and composite actions are a public contract. Cross
 - [`docs/WORKFLOWS.md`](docs/WORKFLOWS.md) — Reference and adoption guide for reusable workflows
 - [`docs/SCRIPTS.md`](docs/SCRIPTS.md) — Reference guide for CI validation scripts and project-starter sync
 - [`.github/actions/ACTIONS.md`](.github/actions/ACTIONS.md) — Index of reusable composite actions
-- [`ROADMAP.md`](ROADMAP.md) & [`ROADMAP-INDEX.md`](ROADMAP-INDEX.md) — Organization enablement roadmap and active repository inventory (including non-`main` default branches)
+- [`ROADMAP.md`](ROADMAP.md) & [`ROADMAP-INDEX.md`](ROADMAP-INDEX.md) — Organization enablement roadmap and active repository inventory (including non-`main` default branches), with a report-only status-drift section
 - [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) & [`SECURITY.md`](SECURITY.md) — Community standards and vulnerability disclosure policy
