@@ -84,11 +84,6 @@ dependencies:
         commit: 'sha1-8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce'
         owner_id: 44036562
         repo_id: 189476904
-    'actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1':
-        ref: 'v7.1.0'
-        commit: 'sha1-949feb2413d6458794dcd2491c4babbbce0c15c1'
-        owner_id: 44036562
-        repo_id: 189476904
     'actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0':
         ref: 'v7.1.0'
         commit: 'sha1-6d4fd22b20465ccc0f7354476588e8df7c9ca0e0'
@@ -141,11 +136,10 @@ dependencies:
         repo_id: 197176365
     'tuna-os/.github@main':
         ref: 'main'
-        commit: 'sha1-45a022d193a57329be2fc76c2d9f14cd317b68b9'
+        commit: 'sha1-c64274b86a43efc59fe29e86de073fd0b7659e8b'
         owner_id: 223733964
         repo_id: 1187761922
         uses:
-            - 'actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1'
             - 'actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0'
     'zizmorcore/zizmor-action@v0.9.2':
         ref: 'v0.9.2'

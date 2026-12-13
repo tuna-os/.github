@@ -41,6 +41,32 @@ jobs:
           persist-credentials: false
       - run: gh extension install github/gh-actions-lock --pin v0.4.1
       - run: gh actions-lock --verify
+      # reusable-ci-contract.yml and reusable-fork-safety.yml reference their
+      # actions as tuna-os/.github/.github/actions/<name>@main.
+      # Those references run the commit that actions.lock locks for
+      # tuna-os/.github@main, not this commit. Fail on main when the actions
+      # at the locked commit differ from the ones here, so a merged change to
+      # an action cannot stay unshipped. A pull request cannot lock its own
+      # merge commit, so this runs after the merge. The fix is
+      # `gh actions-lock --relock`.
+      - name: Locked self-reference carries the current actions
+        if: github.event_name == 'push'
+        run: |
+          set -euo pipefail
+          locked=$(awk -v key="'${GITHUB_REPOSITORY}@main':" '
+            tolower($1) == tolower(key) { found = 1; next }
+            found && /^    [^ ]/ { exit }
+            found && $1 == "commit:" { gsub(/\047|sha1-/, "", $2); print $2; exit }
+          ' .github/workflows/actions.lock)
+          [[ "$locked" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::no locked commit for ${GITHUB_REPOSITORY}@main in actions.lock"; exit 1; }
+          git fetch --quiet --depth=1 origin "$locked"
+          paths=(.github/actions/ci-contract-check .github/actions/fork-safety-check .github/scripts)
+          if ! git diff --quiet "$locked" HEAD -- "${paths[@]}"; then
+            git diff --stat "$locked" HEAD -- "${paths[@]}"
+            echo "::error::actions.lock locks ${GITHUB_REPOSITORY}@main to ${locked}, and the actions at that commit differ from this commit. Run gh actions-lock --relock and merge it."
+            exit 1
+          fi
+          echo "Locked ${GITHUB_REPOSITORY}@main (${locked}) carries the current actions."
 
   # Security lint for workflows. Fails on any finding.
   zizmor:
