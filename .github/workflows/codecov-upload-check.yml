@@ -24,6 +24,6 @@ concurrency:
 jobs:
   codecov-upload:
     name: Codecov upload
-    uses: ./.github/workflows/reusable-codecov-upload-check.yml
+    uses: $/.github/workflows/reusable-codecov-upload-check.yml
     with:
       enforce: false
