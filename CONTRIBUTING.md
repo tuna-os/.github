@@ -118,6 +118,10 @@ merge.
 - [ ] Tests pass (`just test` or the relevant CI workflow)
 - [ ] No secrets or machine-specific paths are committed
 - [ ] Docs/changelog updated if behavior changed
+- [ ] The PR closes an issue (`Fixes #N`) only if it resolves all of it. If part
+      is left over (for example the half that edits `.github/workflows/`), write
+      `Refs #N (needs-human: ...)` or `Part of #N` so the issue stays open
+      ([#423](https://github.com/tuna-os/.github/issues/423))
 
 ## Architecture expectations
 
