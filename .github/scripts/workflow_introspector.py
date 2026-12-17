@@ -13,7 +13,7 @@ The validators that use this are themselves invoked through composite actions
 from *reusable* workflows, so they run inside the calling repository's checkout.
 Every path here is therefore relative to ``$GITHUB_WORKSPACE`` (the caller's
 repo), while the module file itself is reached through ``$GITHUB_ACTION_PATH``
-from the hosting repo -- the same split ``ste-lint`` already relies on.
+from the hosting repo.
 """
 from __future__ import annotations
 

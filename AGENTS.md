@@ -146,7 +146,7 @@ python3 scripts/check-workflow-permissions.py .github/workflows
 
 `scripts/check-workflow-permissions.py` and `project-starter/scripts/check-workflow-permissions.py` are byte-identical copies. `scripts/test_check_workflow_permissions.py` asserts that. Its runner, `script-self-tests.yml`, lists both `scripts/**` and `project-starter/scripts/**`, so an edit to either copy runs it.
 
-`publish-flatpak.yml` and `ste-lint.yml` were the two workflows that lacked the block; `publish-flatpak.yml` takes `contents: write` (checkout + `gh release upload`) and `packages: write` (GHCR push + index update), `ste-lint.yml` takes `contents: read`.
+`publish-flatpak.yml` was a workflow that lacked the block; it takes `contents: write` (checkout + `gh release upload`) and `packages: write` (GHCR push + index update).
 
 ## Pull request path filters
 

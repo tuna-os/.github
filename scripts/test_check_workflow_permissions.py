@@ -52,7 +52,7 @@ class TestHasTopLevelPermissions(unittest.TestCase):
         self.assertFalse(check._has_top_level_permissions(doc))
 
     def test_job_level_only_is_not_top_level(self):
-        doc = "jobs:\n  ste:\n    permissions:\n      contents: read\n"
+        doc = "jobs:\n  lint:\n    permissions:\n      contents: read\n"
         self.assertFalse(check._has_top_level_permissions(doc))
 
     def test_inline_scalar_declares_intent(self):

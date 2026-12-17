@@ -4,7 +4,7 @@
 Two modes share one set of rules:
 
   ratchet.py check   [--config .ratchet.toml] [--base-ref main] [--labels JSON]
-  ratchet.py number  --name ste --count N --budget-file .ste-budget [...]
+  ratchet.py number  --name NAME --count N --budget-file FILE [...]
   ratchet.py tighten [--config .ratchet.toml]   # write budget = count locally
 
 The rules, for every metric:
@@ -546,7 +546,7 @@ def cmd_tighten(args) -> int:
 
 
 def cmd_number(args) -> int:
-    """One metric whose budget is a bare integer in its own file (.ste-budget)."""
+    """One metric whose budget is a bare integer in its own file."""
     root = Path(args.root).resolve()
     path = root / args.budget_file
     try:

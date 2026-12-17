@@ -355,20 +355,20 @@ class ConfigTests(unittest.TestCase):
 
 
 class NumberModeTests(unittest.TestCase):
-    """The mode ste-lint uses: an external count against a bare-integer file."""
+    """An external count against a bare-integer file."""
 
     def setUp(self):
         self.repo = Repo()
-        self.repo.write(".ste-budget", "10\n")
+        self.repo.write(".lint-budget", "10\n")
         self.repo.commit_as_base()
 
     def tearDown(self):
         self.repo.close()
 
     def number(self, count, budget, labels="[]"):
-        self.repo.write(".ste-budget", f"{budget}\n")
-        return self.repo.run("number", "--name", "ste", "--count", str(count),
-                             "--budget-file", ".ste-budget", "--base-ref", "main", "--labels", labels)
+        self.repo.write(".lint-budget", f"{budget}\n")
+        return self.repo.run("number", "--name", "lint", "--count", str(count),
+                             "--budget-file", ".lint-budget", "--base-ref", "main", "--labels", labels)
 
     def test_equal_passes(self):
         self.assertEqual(self.number(10, 10)[0], 0)
@@ -376,7 +376,7 @@ class NumberModeTests(unittest.TestCase):
     def test_slack_names_new_value(self):
         code, out = self.number(8, 10)
         self.assertEqual(code, 1)
-        self.assertIn("echo 8 > .ste-budget", out)
+        self.assertIn("echo 8 > .lint-budget", out)
 
     def test_raise_needs_label(self):
         self.assertEqual(self.number(12, 12)[0], 1)

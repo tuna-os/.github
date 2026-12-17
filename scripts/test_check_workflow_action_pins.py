@@ -33,7 +33,7 @@ class TestExtractRef(unittest.TestCase):
 
     def test_main_ref(self):
         self.assertEqual(
-            check._extract_ref("tuna-os/.github/.github/actions/ste-lint@main"), "main"
+            check._extract_ref("tuna-os/.github/.github/actions/count-ratchet@main"), "main"
         )
 
     def test_version_tag_ref(self):
@@ -62,7 +62,7 @@ class TestCheckUsesValue(unittest.TestCase):
         self.assertIsNone(check.check_uses_value(f"actions/checkout@{SHA}"))
 
     def test_main_is_violation(self):
-        violation = check.check_uses_value("tuna-os/.github/.github/actions/ste-lint@main")
+        violation = check.check_uses_value("tuna-os/.github/.github/actions/count-ratchet@main")
         self.assertIn("@main", violation)
 
     def test_version_tag_is_violation(self):
@@ -77,7 +77,7 @@ class TestCheckUsesValue(unittest.TestCase):
     def test_self_repo_ref_is_exempt(self):
         self.assertIsNone(
             check.check_uses_value(
-                "tuna-os/.github/.github/actions/ste-lint@main", self_repo="tuna-os/.github"
+                "tuna-os/.github/.github/actions/count-ratchet@main", self_repo="tuna-os/.github"
             )
         )
 
@@ -114,11 +114,11 @@ class TestCheckFile(unittest.TestCase):
                 f"jobs:\n"
                 f"  build:\n"
                 f"    uses: actions/checkout@{SHA}\n"
-                f"    uses: tuna-os/.github/.github/actions/ste-lint@main\n"
+                f"    uses: tuna-os/.github/.github/actions/count-ratchet@main\n"
             )
             violations = check.check_file(Path(d) / "ci.yml")
         self.assertEqual(len(violations), 1)
-        self.assertIn("ste-lint@main", violations[0])
+        self.assertIn("count-ratchet@main", violations[0])
 
     def test_compliant_file_reports_nothing(self):
         with tempfile.TemporaryDirectory() as d:
@@ -199,7 +199,7 @@ class TestLockfile(unittest.TestCase):
     def test_reusable_workflow_call_needs_a_sha(self):
         lockfile = LOCKFILE.replace("homebrew/actions@main", "tuna-os/.github@main")
         path = self._write(
-            "uses: tuna-os/.github/.github/workflows/ste-lint.yml@main\n", lockfile=lockfile
+            "uses: tuna-os/.github/.github/workflows/reusable-lint.yml@main\n", lockfile=lockfile
         )
         self.assertEqual(len(check.check_file(path)), 1)
 
@@ -239,7 +239,7 @@ class TestMain(unittest.TestCase):
         self.assertEqual(check.main([d]), 1)
 
     def test_self_repo_flag_exempts_own_refs(self):
-        d = self._write_dir(**{"ci.yml": "uses: tuna-os/.github/.github/actions/ste-lint@main\n"})
+        d = self._write_dir(**{"ci.yml": "uses: tuna-os/.github/.github/actions/count-ratchet@main\n"})
         self.assertEqual(check.main([d, "--quiet", "--self-repo", "tuna-os/.github"]), 0)
 
     def test_missing_directory_exits_two(self):

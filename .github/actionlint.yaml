@@ -10,6 +10,3 @@ paths:
   .github/workflows/publish-flatpak.yml:
     ignore:
       - 'specifying action "\$/\.github/actions/[^"]+" in invalid format because ref is missing'
-  .github/workflows/ste-lint.yml:
-    ignore:
-      - 'specifying action "\$/\.github/actions/[^"]+" in invalid format because ref is missing'
