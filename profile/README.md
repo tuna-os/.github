@@ -21,10 +21,10 @@ TunaOS builds desktop operating systems as [bootc](https://containers.github.io/
 |---|---|
 | Want to help without code | [**Donate time with your AI CLI**](https://hub.tunaos.org/#contribute) — use the hub's existing round-robin setup |
 | Run Windows and want to try Linux | [**wootc**](https://github.com/tuna-os/wootc) — installs Linux into a file beside your Windows files, adds a boot entry, and uninstalls by deleting a folder |
-| Want an ISO to install | [**Download**](https://tunaos.org/download) — live ISOs for every published image |
+| Want to install on a PC | [**Download**](https://tunaos.org/download) — Escape Hatch writes the tested installer image for your desktop to a USB stick. The older live ISO stays as a fallback for a short time |
 | Already run bootc | `sudo bootc switch ghcr.io/tuna-os/albacore:gnome` |
 | Want the applications, on any distribution | [**Flatpaks**](https://tunaos.org/flatpak) — the office suite, terminals, a file manager, a Homebrew front end |
-| Want to build your own media | [**ISO builder**](https://tunaos.org/iso-builder) — builds a live ISO in the browser |
+| Want to build your own media | [**ISO builder**](https://tunaos.org/iso-builder) — saves the installer image, or builds a custom live ISO, in the browser |
 
 ## The images
 
