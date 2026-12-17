@@ -22,7 +22,6 @@ See [`AGENTS.md`](../AGENTS.md) for the different propagation mechanisms.
   - [reusable-ci-contract](#reusable-ci-contractyml)
   - [reusable-fork-safety](#reusable-fork-safetyyml)
   - [reusable-lint](#reusable-lintyml)
-  - [ste-lint](#ste-lintyml)
   - [reusable-scorecard](#reusable-scorecardyml)
   - [reusable-first-contributor](#reusable-first-contributoryml)
   - [reusable-pr-nudges](#reusable-pr-nudgesyml)
@@ -45,7 +44,6 @@ Other workflows already use versioned labels managed by Renovate.
 | CI Contract Verification | [`reusable-ci-contract.yml`](../.github/workflows/reusable-ci-contract.yml) | Asserts every green-criteria gate is wired to a reachable workflow | none (all optional) |
 | Fork Safety Checks | [`reusable-fork-safety.yml`](../.github/workflows/reusable-fork-safety.yml) | Verifies `pull_request` workflows survive fork execution | none (all optional) |
 | Lint | [`reusable-lint.yml`](../.github/workflows/reusable-lint.yml) | Runs shellcheck / yamllint / json-validate / actionlint / justfmt | none (all optional) |
-| Simplified Technical English | [`ste-lint.yml`](../.github/workflows/ste-lint.yml) | Checks prose against ASD-STE100 against a per-repo budget | none (all optional) |
 | Scorecard supply-chain security | [`reusable-scorecard.yml`](../.github/workflows/reusable-scorecard.yml) | Runs OpenSSF Scorecard | none (all optional) |
 | First Contributor Greetings | [`reusable-first-contributor.yml`](../.github/workflows/reusable-first-contributor.yml) | Greets first-time issue/PR authors | none (all optional) |
 | PR Reminders | [`reusable-pr-nudges.yml`](../.github/workflows/reusable-pr-nudges.yml) | Advisory reminders from the files a PR touches | none (all optional) |
@@ -78,8 +76,8 @@ The existing pin-checker `--self-repo` exemption covers only references into
 the repository being checked. It is not a blanket exemption for first-party
 org code. This documentation change does not alter that exception.
 
-`publish-flatpak.yml` and `ste-lint.yml` reference their own composite actions
-(`arch-plan`, `flatpak-copy-up`, `publish-flatpak-index` and `ste-lint`) as
+`publish-flatpak.yml` references its own composite actions
+(`arch-plan`, `flatpak-copy-up` and `publish-flatpak-index`) as
 `$/.github/actions/...`, which GitHub resolves to this repository at the commit
 the caller pinned, so those actions always match the pinned workflow. The other reusable workflows still reference their
 actions as `tuna-os/.github/.github/actions/<name>@main`. Callers' lockfiles
@@ -198,46 +196,6 @@ parse and fails the job. `actionlint` checks both `.yml` and `.yaml` workflow
 files, preserves diagnostics, and fails the job on lint errors. It skips when
 neither extension is present. `justfmt` only runs when a top-level `Justfile`
 exists.
-
-### ste-lint.yml
-
-**Purpose.** Checks Markdown and prose files against
-[ASD-STE100](https://asd-ste100.org/) (Simplified Technical English) with a
-per-repo budget. The linter and its rules live in the
-[`.github/actions/ste-lint`](../.github/actions/ste-lint) composite action and
-travel with it, so no repository carries a copy that can drift. Callers keep
-their own `on:` trigger and become a thin job.
-
-**Inputs.**
-
-| Input | Type | Required | Default | When to change it |
-|---|---|---|---|---|
-| `budget-file` | string | no | `.ste-budget` | File holding the repo's maximum tolerated findings. |
-| `budget` | string | no | `""` | Fallback budget when `budget-file` does not exist. Empty means "read the file only". |
-| `node-version` | string | no | `"24"` | Node version the linter runs on. |
-| `run-tests` | boolean | no | `true` | Run the linter's own test suite. Set `false` to skip. |
-| `runs-on` | string | no | `ubuntu-24.04` | Runner label for the job. |
-| `ratchet` | boolean | no | `false` | Set `true` to apply the count-ratchet rules: a count under budget fails, and a pull request that raises the budget needs `raise-label`. Add `labeled` and `unlabeled` to the caller's `pull_request` types. |
-| `raise-label` | string | no | `ratchet-raise` | Label that lets a pull request raise the budget in ratchet mode. |
-| `checkout-ref` | string | no | `""` | Ref to check out. Empty means the ref that triggered the caller. |
-
-**Usage.**
-
-```yaml
-jobs:
-  ste:
-    uses: tuna-os/.github/.github/workflows/ste-lint.yml@fded0603d7e383990e8259141419fe6c1d641f41 # main
-```
-
-See [`.github/actions/ste-lint/README.md`](../.github/actions/ste-lint/README.md)
-for what the check enforces, how to seed a budget, and how to opt a file out.
-
-**Notes.** The checkout uses `fetch-depth: 0` because the advisory per-PR report
-diffs the branch against its base (`github.base_ref`); a shallow checkout has no
-base and the report degrades to whole-repo noise. On `pull_request` events the
-advisory section reports only what the branch introduced and never decides
-pass/fail — the budget gate does. An empty `github.base_ref` (non-PR events)
-disables the advisory report and leaves the budget gate intact.
 
 ### reusable-scorecard.yml
 
@@ -611,7 +569,6 @@ arguments, see [Safe environment variables in GitHub Actions](ACTION_SECURITY.md
 | Map secrets explicitly or use `secrets: inherit`. | Relying on implicit secret availability; fork runs have empty secrets. |
 | Change a default only after checking callers (`git grep` the org for the workflow). | Renaming an input or changing what a default means — callers break silently at their next run. |
 | For `reusable-lint`, pass a JSON **array** in `checks`. | Passing a bare string; `fromJSON` on a non-array fails the job. |
-| Seed `ste-lint` with the current finding count, not `0`. | Setting a budget of `0` — a gate that fails on day one gets disabled on day two. |
 
 ## Testing changes before merge
 
@@ -623,10 +580,6 @@ exception. Two complementary strategies:
 **1. Test the underlying tooling locally.** Most reusable workflows are thin
 wrappers; verify the thing they actually run before touching the `uses:` line.
 
-- `ste-lint`: run the linter from a checkout of this repo —
-  `node .github/actions/ste-lint/ste-lint.mjs --summary`. For
-  per-PR detail: `node .github/actions/ste-lint/ste-lint.mjs --changed-only
-  --base origin/main --format json`.
 - `reusable-lint`: run the same tools locally (shellcheck, yamllint, jq,
   actionlint, `just --fmt --check`). `actionlint .github/workflows/*.yml`
   catches workflow-syntax errors before they reach CI.
@@ -652,7 +605,7 @@ caller still points at its configured ref. To exercise the candidate:
 4. After review and merge, update production callers to the reviewed merged
    commit SHA, not the temporary fork ref.
 
-For composite actions a reusable workflow depends on (e.g. `ste-lint` and
+For composite actions a reusable workflow depends on (e.g.
 `publish-flatpak-index`), ensure the test actually references the candidate
 action SHA too. `publish-flatpak.yml` uses `$/` references, so calling the
 candidate workflow commit also runs that commit's actions. The other
@@ -664,8 +617,6 @@ workflows' `@main` references run the commit locked in this repository's
 | Symptom | Cause | Fix |
 |---|---|---|
 | `reusable-lint` job fails to start with a JSON parse error | `checks` is not a valid JSON array | Quote a JSON array: `checks: '["shellcheck"]'`, not `checks: shellcheck`. |
-| `ste-lint` advisory report on a PR lists the whole repo, not just the diff | Shallow checkout (`fetch-depth < 0` missing) | The workflow fetches full history; if you forked the workflow, keep `fetch-depth: 0`. |
-| `ste-lint` passes on `push` but the advisory is empty on a PR | `github.base_ref` is only set on `pull_request` | The advisory is intentionally disabled off-PR; the budget gate still runs. |
 | Fork run fails on a step that works in the same-repo run | Forks get a read-only token and empty secrets | Guard the step with `github.event_name != 'pull_request'` or a preflight check; never rely on secrets in a `pull_request` path. |
 | `reusable-fork-safety` flags a `pull_request_target` workflow | `pull_request_target` exposes secrets to untrusted code | Switch to `pull_request`, or add an explicit, documented exception in the workflow. |
 | `publish-flatpak` index push is rejected (`fetch first`) | Concurrent publishes race on `tuna-os/docs` | Expected — the action retries with backoff. Frequent rejects mean publishing two apps in the same push window; the retry handles it. |
@@ -677,7 +628,5 @@ workflows' `@main` references run the commit locked in this repository's
 ## Related
 
 - [`AGENTS.md`](../AGENTS.md) — how changes to these paths land everywhere at once.
-- [`.github/actions/ste-lint/README.md`](../.github/actions/ste-lint/README.md)
-  — what `ste-lint` checks and how to seed its budget.
 - [`.github/actions/publish-flatpak-index/README.md`](../.github/actions/publish-flatpak-index/README.md)
   — the central-index push behind `publish-flatpak.yml`.

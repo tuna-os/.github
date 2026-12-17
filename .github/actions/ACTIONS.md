@@ -29,7 +29,6 @@ Cross-repository callers pin a complete commit SHA and keep it current through R
 | **Count Ratchet** | [`.github/actions/count-ratchet`](count-ratchet/) | Holds regex- or command-counted metrics at a budget that only goes down: fails over budget, fails on slack with the exact new budget, and blocks pull requests that raise a budget without the `ratchet-raise` label. | [README](count-ratchet/README.md) |
 | **Fork Safety Check** | [`.github/actions/fork-safety-check`](fork-safety-check/) | Verifies that `pull_request` workflows declare permissions, avoid unsafe triggers (`pull_request_target`), and protect write steps. | — |
 | **Publish Flatpak OCI Index** (retired) | [`.github/actions/publish-flatpak-index`](publish-flatpak-index/) | Retired with the tuna-os Flatpak remote; do not adopt. Wraps `update-flatpak-index` with clone, commit, and push-with-retry against `tuna-os/docs` to avoid concurrency races among publishers. | [README](publish-flatpak-index/README.md) |
-| **Simplified Technical English Lint** | [`.github/actions/ste-lint`](ste-lint/) | Lints Markdown prose against ASD-STE100 rules using a configurable per-repository budget and advisory PR annotations. | [README](ste-lint/README.md) |
 | **Update Flatpak OCI Index** (retired) | [`.github/actions/update-flatpak-index`](update-flatpak-index/) | Retired with the tuna-os Flatpak remote; do not adopt. Updates a Flatpak `index/static` file from an OCI layout directory with digest, architecture, and AppStream metadata. | [README](update-flatpak-index/README.md) |
 
 ---
@@ -118,30 +117,7 @@ Cross-repository callers pin a complete commit SHA and keep it current through R
 
 ---
 
-### 5. `ste-lint`
-- **Location:** [`.github/actions/ste-lint/action.yml`](ste-lint/action.yml)
-- **Documentation:** [`.github/actions/ste-lint/README.md`](ste-lint/README.md)
-- **Description:** Enforces ASD-STE100 Simplified Technical English guidelines on Markdown documentation, comparing against a repository's `.ste-budget` file and reporting line annotations on pull requests.
-- **Inputs:**
-  - `budget-file` *(optional, default: `.ste-budget`)*: File containing maximum tolerated findings.
-  - `budget` *(optional, default: `""`)*: Explicit numeric budget fallback if budget file is missing.
-  - `node-version` *(optional, default: `"24"`)*: Node.js runtime version.
-  - `run-tests` *(optional, default: `"true"`)*: Whether to run internal STE lint unit tests first.
-  - `base-ref` *(optional, default: `""`)*: Git base ref for advisory diff comparison.
-  - `annotations` *(optional, default: `"true"`)*: Emit GitHub Actions warning annotations.
-  - `ratchet` *(optional, default: `"false"`)*: Apply the count-ratchet rules: a count under budget fails, and a raise against `base-ref` needs `raise-label`.
-  - `raise-label` *(optional, default: `ratchet-raise`)*: Label that allows the budget to go up in ratchet mode.
-- **Usage:**
-  ```yaml
-  - name: Lint English prose
-    uses: tuna-os/.github/.github/actions/ste-lint@fded0603d7e383990e8259141419fe6c1d641f41 # main
-    with:
-      budget-file: .ste-budget
-  ```
-
----
-
-### 6. `update-flatpak-index`
+### 5. `update-flatpak-index`
 - **Location:** [`.github/actions/update-flatpak-index/action.yml`](update-flatpak-index/action.yml)
 - **Documentation:** [`.github/actions/update-flatpak-index/README.md`](update-flatpak-index/README.md)
 - **Description:** Low-level index updater script (`update-index.py`) that reads local OCI image digests and metadata to update an entry in a Flatpak OCI index file.
@@ -165,7 +141,7 @@ Cross-repository callers pin a complete commit SHA and keep it current through R
 
 ---
 
-### 7. `flatpak-copy-up`
+### 6. `flatpak-copy-up`
 - **Location:** [`.github/actions/flatpak-copy-up/action.yml`](flatpak-copy-up/action.yml)
 - **Description:** Run this action in a `flatpak-github-actions` container job before `flatpak-builder`. A runtime update renames the deploy directory that it retires. Some runner hosts mount the container root without overlayfs `redirect_dir`. On these hosts, that rename fails with `Invalid cross-device link` (EXDEV) for each directory from the image. First, the action does a test: it renames a directory from the image. If the rename fails with EXDEV, the action copies each installation into the writable layer. On other hosts, the action changes nothing. The log shows the root mount options and the copy time.
 - **Inputs:**
@@ -179,7 +155,7 @@ Cross-repository callers pin a complete commit SHA and keep it current through R
 
 ---
 
-### 8. `count-ratchet`
+### 7. `count-ratchet`
 - **Location:** [`.github/actions/count-ratchet/action.yml`](count-ratchet/action.yml)
 - **Documentation:** [`.github/actions/count-ratchet/README.md`](count-ratchet/README.md)
 - **Description:** Counts each metric in `.ratchet.toml` (a regex over tracked files with include/exclude globs, or a command that prints a count) and compares it with its budget. Fails when a count is over budget, when a count is under budget (naming the exact new budget), and when a pull request raises a budget, removes a metric or changes what a metric counts against the base branch without the raise label. Writes a job-summary table. `checks/deny_review_dates.py` counts cargo-deny ignores without a dated reason.
@@ -200,7 +176,7 @@ Cross-repository callers pin a complete commit SHA and keep it current through R
 
 ---
 
-### 9. `capture-screenshots`
+### 8. `capture-screenshots`
 - **Location:** [`.github/actions/capture-screenshots/action.yml`](capture-screenshots/action.yml)
 - **Description:** Launches `command` under a headless Xvfb display, waits for the app window, and writes `<out-dir>/<name>.png` and `<name>.receipt.json`. Flat or blank images are rejected. Published from `tuna-os/flatpak-index@e152892`. Self-tests: `.github/workflows/capture-screenshots-test.yml` (`capture action (apt)` and `capture action (dnf)`).
 - **Inputs:** `command` *(required)*, `name` *(required)*, `out-dir` (default `docs/screenshots`), `geometry` (`1000x700`), `settle` (`6`), `app-id`, `wm-class`, `readiness-predicate`, `deadline`, `capture-mode` (`window`), `required` (`true`).
