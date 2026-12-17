@@ -114,9 +114,10 @@ python3 scripts/check-renovate-automerge-policy.py renovate.json
 ```
 
 `renovate-policy-check.yml` enforces [#12](https://github.com/tuna-os/.github/issues/12)
-against this repo's own `renovate.json`: a syntactically valid config can still
-automerge major updates once `packageRules` are layered
-(tuna-os/tunaOS#1612, tuna-os/tunaOS#1636), which a schema validator alone would not catch.
+against repo-level `renovate.json` files. Since Dec 17 2026 majors automerge once
+checks pass, but only `default.json` switches that on; a repo config must not add
+it through layered `packageRules` (tuna-os/tunaOS#1612, tuna-os/tunaOS#1636).
+The self-test pins that `default.json` does automerge majors.
 
 `scripts/check-renovate-automerge-policy.py` and
 `project-starter/scripts/check-renovate-automerge-policy.py` are byte-identical

@@ -28,7 +28,7 @@ The established validation scripts below are dependency-free (written using Pyth
 
 | Script | Purpose | Canonical Location | CI Workflow |
 |---|---|---|---|
-| [`check-renovate-automerge-policy.py`](#1-check-renovate-automerge-policypy) | Enforces that `renovate.json` configs never automerge major updates | `scripts/` (synced to `project-starter/scripts/`) | `renovate-policy-check.yml` |
+| [`check-renovate-automerge-policy.py`](#1-check-renovate-automerge-policypy) | Enforces that a repo's own `renovate.json` never turns on major automerge (only the shared preset does) | `scripts/` (synced to `project-starter/scripts/`) | `renovate-policy-check.yml` |
 | [`check-workflow-permissions.py`](#2-check-workflow-permissionspy) | Enforces top-level `permissions:` blocks in all workflow files | `scripts/` (synced to `project-starter/scripts/`) | `workflow-permissions-check.yml` |
 | [`check-workflow-action-pins.py`](#3-check-workflow-action-pinspy) | Enforces that external `uses:` action references are pinned to full 40-character commit SHAs | `scripts/` (synced to `project-starter/scripts/`) | `workflow-action-pin-check.yml` |
 | [`arch-plan.py`](#4-arch-planpy) | Validates architecture input matrix (`x86_64`, `aarch64`) for Flatpak packaging | `scripts/` | `arch-plan-check.yml` |
@@ -44,7 +44,7 @@ The established validation scripts below are dependency-free (written using Pyth
 ### 1. `check-renovate-automerge-policy.py`
 
 #### Purpose & Policy Background
-Enforces organization policy ([tuna-os/.github#12](https://github.com/tuna-os/.github/issues/12)): minor, patch, pin, pinDigest, and digest updates may automerge once CI passes, but **major updates must always require human review**.
+Enforces organization policy ([tuna-os/.github#12](https://github.com/tuna-os/.github/issues/12), changed Dec 17 2026): every update type, major included, automerges once all of a PR's checks pass, but **major automerge is switched on only in the shared preset (`default.json`)**, so it can be switched off for the whole org in one place. A repo's own `renovate.json` must not turn it on itself; it holds a risky package back with a scoped `enabled: false` rule instead.
 
 A syntactically valid `renovate.json` can inadvertently automerge major updates when package rules are layered across presets and overrides (see incidents [tuna-os/tunaOS#1612](https://github.com/tuna-os/tunaOS/issues/1612) and [tuna-os/tunaOS#1636](https://github.com/tuna-os/tunaOS/issues/1636)). Standard JSON schema validators cannot detect this semantic configuration interaction.
 
@@ -57,9 +57,6 @@ This script acts as a conservative semantic analyzer:
 ```bash
 # Validate default Renovate configuration (defaults to renovate.json if no argument provided)
 python3 scripts/check-renovate-automerge-policy.py renovate.json
-
-# Validate shared organization preset
-python3 scripts/check-renovate-automerge-policy.py default.json
 
 # Validate project-starter configuration
 python3 scripts/check-renovate-automerge-policy.py project-starter/renovate.json
