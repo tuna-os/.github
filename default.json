@@ -19,11 +19,11 @@
       "automerge": true
     },
     {
-      "description": "Major updates always stop for human review. This is the half of tuna-os/.github#12 that stays: tunaOS#1612 and #1636 were both broad-automerge incidents, and a major bump is the class that breaks a build in ways CI does not always catch.",
+      "description": "Major updates merge themselves too, once every check on the PR passes (James, Dec 17 2026, reversing the major half of tuna-os/.github#12). This is the one place major auto-merge is set: a repo holds a risky package back with a scoped rule (enabled: false), and a repo's own renovate.json must not add automerge for majors, so turning this off here turns it off everywhere.",
       "matchUpdateTypes": [
         "major"
       ],
-      "automerge": false
+      "automerge": true
     },
     {
       "description": "Wait 7 days before taking a new action release (supply-chain cooldown).",

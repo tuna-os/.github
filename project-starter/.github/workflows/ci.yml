@@ -26,8 +26,8 @@ jobs:
           # Install the project toolchain and just before enabling this template.
           just check
 
-  # Enforces tuna-os/.github#12: major/minor Renovate updates must never
-  # automerge. A syntactically valid renovate.json can still violate this
+  # Enforces tuna-os/.github#12: only the shared preset turns on major
+  # automerge; this repo's renovate.json must not. A syntactically valid renovate.json can still violate this
   # (see tuna-os/tunaOS#1612, tuna-os/tunaOS#1636) — this actually resolves
   # the rule layering instead of just checking JSON schema.
   renovate-policy:

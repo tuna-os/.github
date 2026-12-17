@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Fail if a repo's renovate.json would automerge a major update.
+"""Fail if a repo's own renovate.json would automerge a major update.
 
-Org policy (tuna-os/.github#12): minor/patch/pin/pinDigest/digest updates may
-automerge once CI is green. major updates always need human review before
-merge.
+Org policy (tuna-os/.github#12, as changed Dec 17 2026): every update type may
+automerge once all of a PR's checks pass. Major auto-merge is switched on in
+exactly one place, the shared preset (default.json), so it can be switched off
+for the whole org in one place. A repo's own renovate.json must not turn it on
+itself, so this checker is not run against default.json.
 
 Minor was moved out of the blocked set deliberately, not by erosion: it is the
 bulk of the fleet's dependency traffic, and holding it for review produced a
@@ -115,8 +117,8 @@ def check(config: dict) -> list[str]:
         for t in sorted(types):
             out.append(
                 f"'{t}' updates would automerge, set by {source} "
-                f"-- org policy (tuna-os/.github#12) requires human review "
-                f"for major updates."
+                f"-- major auto-merge is set only in the shared preset "
+                f"(tuna-os/.github default.json, #12); hold or allow it there."
             )
     return out
 
