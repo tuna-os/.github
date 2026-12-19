@@ -3,7 +3,9 @@ name: Codecov upload (check)
 # This repository declares a Codecov gate in codecov.yml. Until a workflow
 # feeds it, the gate cannot run (tuna-os/.github#368). Report-only: the
 # reusable workflow writes a warning and this job stays green. Flip
-# `enforce: true` when a coverage upload lands.
+# `enforce: true` when a coverage upload lands. Enforcement is deferred by the
+# maintainer decision on #368 (report-only first); the gate is meant for the
+# repositories that ship a codecov.yml, so it is not enforced here yet.
 
 on:
   push:
@@ -24,6 +26,6 @@ concurrency:
 jobs:
   codecov-upload:
     name: Codecov upload
-    uses: $/.github/workflows/reusable-codecov-upload-check.yml
+    uses: ./.github/workflows/reusable-codecov-upload-check.yml
     with:
       enforce: false

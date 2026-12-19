@@ -34,12 +34,12 @@ jobs:
           set -euo pipefail
           for test in \
             scripts/test-arch-plan.py \
+            scripts/test-codecov-upload-check.py \
             scripts/test-publish-rolling-channel.py \
             scripts/test-publish-flatpak-rolling-guard.py \
             scripts/test-release-verification.py \
             scripts/test-renovate-automerge-policy.py \
             scripts/test-roadmap-index.py \
-            scripts/test-codecov-upload-check.py \
             scripts/test_check_workflow_action_pins.py \
             scripts/test_check_workflow_path_filters.py \
             scripts/test_check_workflow_permissions.py \
