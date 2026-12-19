@@ -10,6 +10,7 @@ workflows:
         - 'actions/checkout@v7.0.1'
     '.github/workflows/capture-screenshots-test.yml':
         - 'actions/checkout@v7.0.1'
+    '.github/workflows/codecov-upload-check.yml': []
     '.github/workflows/drop-bot-review-requests.yml': []
     '.github/workflows/enrollment-prototype-test.yml':
         - 'actions/checkout@v7.0.1'
@@ -30,6 +31,8 @@ workflows:
     '.github/workflows/reusable-ci-contract.yml':
         - 'actions/checkout@v7.0.1'
         - 'tuna-os/.github@main'
+    '.github/workflows/reusable-codecov-upload-check.yml':
+        - 'actions/checkout@v7.0.1'
     '.github/workflows/reusable-first-contributor.yml':
         - 'actions/github-script@v9.0.0'
     '.github/workflows/reusable-fork-safety.yml':
