@@ -38,7 +38,7 @@ SCOPED_REPOS = {
     "iso-builder", "tunaos", "tunaos-packages", "bootc-installer",
     "tuna-installer-xfce", "tuna-installer-niri", "tuna-installer-kde",
     "docs", "mandelbrot", "tuna-installer-cosmic", "tacklebox", "corral",
-    "homebrew-tap", "bootc-installer-asahi", "wootc", "remora", "tromso",
+    "homebrew-tap", "escape-hatch", "media-writer", "wootc", "remora", "tromso",
     "bootc-migrate", "gtk-office-suite", "suite-common",
     "brussels", "bst-ci", "bluefin-cli", "protota", "flatpak-index",
     "fisherman", "dualcut", "debian-copr", "scoop-bucket", "tavern",
