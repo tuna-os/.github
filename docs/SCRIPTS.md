@@ -19,6 +19,7 @@ The established validation scripts below are dependency-free (written using Pyth
   - [5. `auto-qa-tuner.mjs`](#5-auto-qa-tunermjs)
   - [6. `roadmap-index.py`](#6-roadmap-indexpy)
   - [7. `check-workflow-path-filters.py`](#7-check-workflow-path-filterspy)
+  - [8. `check-closing-keywords.py`](#8-check-closing-keywordspy)
 - [Synchronization with `project-starter`](#synchronization-with-project-starter)
 - [Authoring & Updating Policy Scripts](#authoring--updating-policy-scripts)
 
@@ -321,6 +322,36 @@ python3 scripts/test_check_workflow_path_filters.py
 - **Error:** `` exception for `foo.yml` is stale ``
   - *Cause:* The workflow was removed or renamed, or its filter was removed.
   - *Fix:* Delete the line from the exceptions file.
+
+---
+
+### 8. `check-closing-keywords.py`
+
+#### Purpose & Policy Background
+Option A of [tuna-os/.github#423](https://github.com/tuna-os/.github/issues/423): **a PR must not close an issue it resolves only in part**. A closing keyword (`Fixes #N`) closes the issue on merge, so the remaining half is never worked.
+
+The script reads a PR body and fails each line that has a closing keyword (Close, Closes, Closed, Fix, Fixes, Fixed, Resolve, Resolves, Resolved; any case) followed by `#N` or `owner/repo#N` when:
+- the same line contains `needs-human`; or
+- issue N has the label `hive/workflows-lane` and no changed file is under `.github/workflows/`.
+
+`Refs #N` and `Part of #N` lines never fail. For each failing line it prints a message that tells the author to write `Part of #N` or `Refs #N`.
+
+#### Use by the hive-open-pr relay
+The relay calls the script before it opens a PR. It writes the PR body to a file, the changed paths one per line to a second file, and a JSON map of issue number to label names (for each issue the body names) to a third. It refuses to open the PR on exit code `1` and shows the output to the author. This repository does not contain the relay: the owner still has to wire the script in.
+
+#### CLI Usage & Examples
+```bash
+python3 scripts/check-closing-keywords.py \
+  --body pr-body.md --changed-files changed.txt --issue-labels labels.json
+# labels.json: {"412": ["hive/workflows-lane"], "tuna-os/docs#803": ["bug"]}
+
+python3 scripts/test_check_closing_keywords.py
+```
+
+#### Exit Codes
+- `0`: No line closes an issue it only resolves in part.
+- `1`: At least one line fails.
+- `2`: Usage error (an input file is missing or not valid).
 
 ---
 
