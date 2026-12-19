@@ -19,6 +19,7 @@ The established validation scripts below are dependency-free (written using Pyth
   - [5. `auto-qa-tuner.mjs`](#5-auto-qa-tunermjs)
   - [6. `roadmap-index.py`](#6-roadmap-indexpy)
   - [7. `check-workflow-path-filters.py`](#7-check-workflow-path-filterspy)
+  - [8. `check-closing-keywords.py`](#8-check-closing-keywordspy)
 - [Synchronization with `project-starter`](#synchronization-with-project-starter)
 - [Authoring & Updating Policy Scripts](#authoring--updating-policy-scripts)
 
@@ -28,7 +29,7 @@ The established validation scripts below are dependency-free (written using Pyth
 
 | Script | Purpose | Canonical Location | CI Workflow |
 |---|---|---|---|
-| [`check-renovate-automerge-policy.py`](#1-check-renovate-automerge-policypy) | Enforces that `renovate.json` configs never automerge major updates | `scripts/` (synced to `project-starter/scripts/`) | `renovate-policy-check.yml` |
+| [`check-renovate-automerge-policy.py`](#1-check-renovate-automerge-policypy) | Enforces that a repo's own `renovate.json` never turns on major automerge (only the shared preset does) | `scripts/` (synced to `project-starter/scripts/`) | `renovate-policy-check.yml` |
 | [`check-workflow-permissions.py`](#2-check-workflow-permissionspy) | Enforces top-level `permissions:` blocks in all workflow files | `scripts/` (synced to `project-starter/scripts/`) | `workflow-permissions-check.yml` |
 | [`check-workflow-action-pins.py`](#3-check-workflow-action-pinspy) | Enforces that external `uses:` action references are pinned to full 40-character commit SHAs | `scripts/` (synced to `project-starter/scripts/`) | `workflow-action-pin-check.yml` |
 | [`arch-plan.py`](#4-arch-planpy) | Validates architecture input matrix (`x86_64`, `aarch64`) for Flatpak packaging | `scripts/` | `arch-plan-check.yml` |
@@ -44,7 +45,7 @@ The established validation scripts below are dependency-free (written using Pyth
 ### 1. `check-renovate-automerge-policy.py`
 
 #### Purpose & Policy Background
-Enforces organization policy ([tuna-os/.github#12](https://github.com/tuna-os/.github/issues/12)): minor, patch, pin, pinDigest, and digest updates may automerge once CI passes, but **major updates must always require human review**.
+Enforces organization policy ([tuna-os/.github#12](https://github.com/tuna-os/.github/issues/12), changed Dec 17 2026): every update type, major included, automerges once all of a PR's checks pass, but **major automerge is switched on only in the shared preset (`default.json`)**, so it can be switched off for the whole org in one place. A repo's own `renovate.json` must not turn it on itself; it holds a risky package back with a scoped `enabled: false` rule instead.
 
 A syntactically valid `renovate.json` can inadvertently automerge major updates when package rules are layered across presets and overrides (see incidents [tuna-os/tunaOS#1612](https://github.com/tuna-os/tunaOS/issues/1612) and [tuna-os/tunaOS#1636](https://github.com/tuna-os/tunaOS/issues/1636)). Standard JSON schema validators cannot detect this semantic configuration interaction.
 
@@ -57,9 +58,6 @@ This script acts as a conservative semantic analyzer:
 ```bash
 # Validate default Renovate configuration (defaults to renovate.json if no argument provided)
 python3 scripts/check-renovate-automerge-policy.py renovate.json
-
-# Validate shared organization preset
-python3 scripts/check-renovate-automerge-policy.py default.json
 
 # Validate project-starter configuration
 python3 scripts/check-renovate-automerge-policy.py project-starter/renovate.json
@@ -257,6 +255,14 @@ tests, in the `Node self-tests` job of `script-self-tests.yml`.
 #### Purpose & Policy Background
 Regenerates and verifies the organization-wide `ROADMAP-INDEX.md` repository table against the live GitHub API ([tuna-os/.github#110](https://github.com/tuna-os/.github/issues/110)). It checks each active repository in the `tuna-os` organization to determine its real default branch and whether a `ROADMAP.md` exists on that branch.
 
+The same weekly pass also runs the report-only ROADMAP status check accepted on [tuna-os/remora#219](https://github.com/tuna-os/remora/issues/219) ([tuna-os/.github#421](https://github.com/tuna-os/.github/issues/421)). For every repository that has a roadmap on its default branch it reports:
+
+1. A table row whose same-repository `#N` issue is closed while the row status is not complete, or open while the row is marked complete.
+2. A `Current Quarter` heading that names a quarter that has ended.
+3. A `Last updated` date more than 90 days old.
+
+Findings are written to the GitHub Actions job summary (`$GITHUB_STEP_SUMMARY`) and to the generated `<!-- BEGIN GENERATED ROADMAP STATUS -->` section of `ROADMAP-INDEX.md`. They never change the exit code: a finding is not an error, and this is not a per-repository CI gate. Prose claims such as publisher paths or latest-release names remain outside the check.
+
 #### CLI Usage & Examples
 ```bash
 # Verify whether ROADMAP-INDEX.md matches current GitHub state (read-only)
@@ -270,9 +276,9 @@ python3 scripts/test-roadmap-index.py
 ```
 
 #### Exit Codes
-- `0`: Up to date (under `--check`), or successfully written (under `--write`).
-- `1`: Drift detected (table in `ROADMAP-INDEX.md` does not match live GitHub data).
-- `2`: Network or GitHub API error.
+- `0`: Up to date (under `--check`), or successfully written (under `--write`). Status findings do not change this.
+- `1`: Drift detected (table or generated status section in `ROADMAP-INDEX.md` does not match live GitHub data).
+- `2`: Network or GitHub API error (including an empty repository list).
 
 ---
 
@@ -324,6 +330,36 @@ python3 scripts/test_check_workflow_path_filters.py
 - **Error:** `` exception for `foo.yml` is stale ``
   - *Cause:* The workflow was removed or renamed, or its filter was removed.
   - *Fix:* Delete the line from the exceptions file.
+
+---
+
+### 8. `check-closing-keywords.py`
+
+#### Purpose & Policy Background
+Option A of [tuna-os/.github#423](https://github.com/tuna-os/.github/issues/423): **a PR must not close an issue it resolves only in part**. A closing keyword (`Fixes #N`) closes the issue on merge, so the remaining half is never worked.
+
+The script reads a PR body and fails each line that has a closing keyword (Close, Closes, Closed, Fix, Fixes, Fixed, Resolve, Resolves, Resolved; any case) followed by `#N` or `owner/repo#N` when:
+- the same line contains `needs-human`; or
+- issue N has the label `hive/workflows-lane` and no changed file is under `.github/workflows/`.
+
+`Refs #N` and `Part of #N` lines never fail. For each failing line it prints a message that tells the author to write `Part of #N` or `Refs #N`.
+
+#### Use by the hive-open-pr relay
+The relay calls the script before it opens a PR. It writes the PR body to a file, the changed paths one per line to a second file, and a JSON map of issue number to label names (for each issue the body names) to a third. It refuses to open the PR on exit code `1` and shows the output to the author. This repository does not contain the relay: the owner still has to wire the script in.
+
+#### CLI Usage & Examples
+```bash
+python3 scripts/check-closing-keywords.py \
+  --body pr-body.md --changed-files changed.txt --issue-labels labels.json
+# labels.json: {"412": ["hive/workflows-lane"], "tuna-os/docs#803": ["bug"]}
+
+python3 scripts/test_check_closing_keywords.py
+```
+
+#### Exit Codes
+- `0`: No line closes an issue it only resolves in part.
+- `1`: At least one line fails.
+- `2`: Usage error (an input file is missing or not valid).
 
 ---
 

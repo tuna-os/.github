@@ -1,9 +1,10 @@
 name: Renovate Automerge Policy Check
 
-# Enforces tuna-os/.github#12 against this repo's own renovate.json: a
-# syntactically valid config can still automerge major updates once
-# packageRules are layered (see tunaOS#1612, tunaOS#1636) — the schema
-# validator alone would not have caught that.
+# Enforces tuna-os/.github#12 against repo-level renovate.json files: major
+# auto-merge is switched on only in the shared preset (default.json, since
+# Dec 17 2026), so a repo config must not add it through layered packageRules
+# (see tunaOS#1612, tunaOS#1636). default.json itself is pinned by the
+# self-test instead.
 
 on:
   push:
@@ -46,7 +47,6 @@ jobs:
       # being checked.
       - name: Check Renovate automerge policy
         run: |
-          python3 scripts/check-renovate-automerge-policy.py default.json
           python3 scripts/check-renovate-automerge-policy.py renovate.json
           python3 scripts/check-renovate-automerge-policy.py project-starter/renovate.json
       # The gate's own blocked set was narrowed to {major}; these cases pin

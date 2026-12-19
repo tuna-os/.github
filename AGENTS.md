@@ -107,6 +107,12 @@ TunaOS ROADMAP drifted against a guess. The lesson is written into it:
 roadmap got stranded on the wrong branch while `dev` stayed unplanned. Resolve
 the default branch per repo rather than assuming.
 
+The same weekly script runs the report-only ROADMAP status check accepted on
+remora#219 (tuna-os/.github#421): same-repo `#N` state against a table row's
+status, an ended "Current Quarter" heading, and a "Last updated" date over 90
+days old. Findings go to the job summary and a generated `ROADMAP-INDEX.md`
+section; they never fail a workflow. Do not turn them into a per-repo gate.
+
 ## Checks
 
 ```bash
@@ -114,9 +120,10 @@ python3 scripts/check-renovate-automerge-policy.py renovate.json
 ```
 
 `renovate-policy-check.yml` enforces [#12](https://github.com/tuna-os/.github/issues/12)
-against this repo's own `renovate.json`: a syntactically valid config can still
-automerge major updates once `packageRules` are layered
-(tuna-os/tunaOS#1612, tuna-os/tunaOS#1636), which a schema validator alone would not catch.
+against repo-level `renovate.json` files. Since Dec 17 2026 majors automerge once
+checks pass, but only `default.json` switches that on; a repo config must not add
+it through layered `packageRules` (tuna-os/tunaOS#1612, tuna-os/tunaOS#1636).
+The self-test pins that `default.json` does automerge majors.
 
 `scripts/check-renovate-automerge-policy.py` and
 `project-starter/scripts/check-renovate-automerge-policy.py` are byte-identical
@@ -145,7 +152,7 @@ python3 scripts/check-workflow-permissions.py .github/workflows
 
 `scripts/check-workflow-permissions.py` and `project-starter/scripts/check-workflow-permissions.py` are byte-identical copies. `scripts/test_check_workflow_permissions.py` asserts that. Its runner, `script-self-tests.yml`, lists both `scripts/**` and `project-starter/scripts/**`, so an edit to either copy runs it.
 
-`publish-flatpak.yml` and `ste-lint.yml` were the two workflows that lacked the block; `publish-flatpak.yml` takes `contents: write` (checkout + `gh release upload`) and `packages: write` (GHCR push + index update), `ste-lint.yml` takes `contents: read`.
+`publish-flatpak.yml` was a workflow that lacked the block; it takes `contents: write` (checkout + `gh release upload`) and `packages: write` (GHCR push + index update).
 
 ## Pull request path filters
 

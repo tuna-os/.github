@@ -37,7 +37,10 @@ jobs:
 
       # Exits non-zero only on a real error (gh failure, empty repo list), so a
       # broken run fails loudly instead of being mistaken for drift. In-sync
-      # runs leave the tree clean and create-pull-request does nothing.
+      # runs leave the tree clean and create-pull-request does nothing. The
+      # script also writes the report-only ROADMAP status findings to this job's
+      # summary and to the generated section of ROADMAP-INDEX.md; findings never
+      # change the exit code (tuna-os/remora#219, tuna-os/.github#421).
       - name: Regenerate the inventory from live data
         env:
           GH_TOKEN: ${{ github.token }}

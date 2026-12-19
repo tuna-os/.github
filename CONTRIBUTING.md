@@ -76,7 +76,7 @@ coverage, and historical read-only repositories use the archived state.
 ## Working on this repository
 
 For `tuna-os/.github` itself, use a Linux environment with Git, Bash, Python
-3.11+, and Node.js 24 (for `ste-lint`). Install `actionlint` and `shellcheck`
+3.11+, and Node.js 24. Install `actionlint` and `shellcheck`
 with your package manager; use the GitHub CLI (`gh`) to inspect failed runs
 and open PRs. Run checks from the repository root; there is no root `justfile`.
 
@@ -85,7 +85,6 @@ actionlint .github/workflows/*.yml
 python3 scripts/check-renovate-automerge-policy.py renovate.json
 python3 scripts/check-workflow-permissions.py .github/workflows
 python3 scripts/test-renovate-automerge-policy.py
-node .github/actions/ste-lint/ste-lint.test.mjs
 ```
 
 For a changed shell script, run `bash -n path/to/script.sh` and
@@ -118,6 +117,10 @@ merge.
 - [ ] Tests pass (`just test` or the relevant CI workflow)
 - [ ] No secrets or machine-specific paths are committed
 - [ ] Docs/changelog updated if behavior changed
+- [ ] The PR closes an issue (`Fixes #N`) only if it resolves all of it. If part
+      is left over (for example the half that edits `.github/workflows/`), write
+      `Refs #N (needs-human: ...)` or `Part of #N` so the issue stays open
+      ([#423](https://github.com/tuna-os/.github/issues/423))
 
 ## Architecture expectations
 

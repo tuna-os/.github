@@ -128,12 +128,14 @@ def main() -> int:
                 f"  - {name}\n      expected {'a violation' if expect_violation else 'no violation'}, got {got or 'none'}"
             )
 
-    # The shipped preset every repo extends must itself be compliant.
+    # The shared preset is the one place major auto-merge is switched on
+    # (Dec 17 2026). Pin that, so the switch is moved on purpose, not by a
+    # rule reorder: the checker must see majors automerging in default.json.
     import json
 
     preset = json.loads((repo_root / "default.json").read_text(encoding="utf-8"))
-    if policy.check(preset):
-        failures.append(f"  - default.json (the shared preset) violates the policy: {policy.check(preset)}")
+    if not policy.check(preset):
+        failures.append("  - default.json (the shared preset) no longer automerges major updates; change this test if that is intended")
 
     # Minor and patch updates merge themselves, so the preset must hold a new
     # registry release back before Renovate raises it. Only a rule that
@@ -173,7 +175,7 @@ def main() -> int:
         return 1
     print(
         f"OK: project-starter checker is synchronized; {len(CASES)} policy "
-        "cases + default.json behave as pinned; default.json waits before "
+        "cases behave as pinned; default.json automerges majors; default.json waits before "
         f"taking {', '.join(COOLDOWN_DATASOURCES)} releases; default.json "
         "has a code owner."
     )

@@ -131,9 +131,7 @@ checkout of `tuna-os/.github`. `tighten` does not raise a budget.
 ## Budget files with one number
 
 `ratchet.py number` applies the same rules to a count that another tool
-makes, against a file that holds one integer. The
-[`ste-lint`](../ste-lint/) action uses it for `.ste-budget` when you set
-`ratchet: true`.
+makes, against a file that holds one integer.
 
 ## Tests
 

@@ -5,7 +5,7 @@ about: Contribute a change to TunaOS
 
 ## Summary
 
-<!-- What does this PR do, and why? Link any related issue (e.g. Fixes #123). -->
+<!-- What does this PR do, and why? Link any related issue (e.g. Fixes #123). Use `Fixes` only if the PR resolves the whole issue; otherwise write `Refs #123` or `Part of #123`. -->
 
 ## Testing
 
