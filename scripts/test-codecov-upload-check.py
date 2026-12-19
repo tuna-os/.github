@@ -200,5 +200,24 @@ class CodecovUploadCheck(unittest.TestCase):
         self.assertIn("::warning::", result.stdout)
 
 
+class CallerWorkflow(unittest.TestCase):
+    def test_caller_uses_resolves_to_reusable_workflow(self):
+        """The in-repo caller must point at the reusable workflow file.
+
+        `$/` is GitHub's self-repository syntax (also used by other workflows
+        here, and the form zizmor accepts); `./` is the legacy equivalent.
+        """
+        caller = ROOT / ".github/workflows/codecov-upload-check.yml"
+        for line in caller.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if line.startswith("uses:"):
+                ref = line.split(":", 1)[1].strip()
+                break
+        else:
+            self.fail("caller has no uses: line")
+        self.assertRegex(ref, r"^(\$|\.)/\.github/workflows/[\w.-]+\.ya?ml$")
+        self.assertTrue((ROOT / ref[2:]).is_file(), ref)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
