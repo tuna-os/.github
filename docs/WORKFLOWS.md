@@ -20,6 +20,7 @@ See [`AGENTS.md`](../AGENTS.md) for the different propagation mechanisms.
 - [Adopting a workflow](#adopting-a-workflow)
 - [Workflows](#workflows)
   - [reusable-ci-contract](#reusable-ci-contractyml)
+  - [reusable-codecov-upload-check](#reusable-codecov-upload-checkyml)
   - [reusable-fork-safety](#reusable-fork-safetyyml)
   - [reusable-lint](#reusable-lintyml)
   - [reusable-scorecard](#reusable-scorecardyml)
@@ -42,6 +43,7 @@ Other workflows already use versioned labels managed by Renovate.
 | Workflow | File | What it does | Required inputs |
 |---|---|---|---|
 | CI Contract Verification | [`reusable-ci-contract.yml`](../.github/workflows/reusable-ci-contract.yml) | Asserts every green-criteria gate is wired to a reachable workflow | none (all optional) |
+| Codecov upload check | [`reusable-codecov-upload-check.yml`](../.github/workflows/reusable-codecov-upload-check.yml) | Reports (or fails, with `enforce: true`) when `codecov.yml` exists and no workflow references `codecov/codecov-action` | none (all optional) |
 | Fork Safety Checks | [`reusable-fork-safety.yml`](../.github/workflows/reusable-fork-safety.yml) | Verifies `pull_request` workflows survive fork execution | none (all optional) |
 | Lint | [`reusable-lint.yml`](../.github/workflows/reusable-lint.yml) | Runs shellcheck / yamllint / json-validate / actionlint / justfmt | none (all optional) |
 | Scorecard supply-chain security | [`reusable-scorecard.yml`](../.github/workflows/reusable-scorecard.yml) | Runs OpenSSF Scorecard | none (all optional) |
@@ -131,6 +133,61 @@ jobs:
 workflows directory is missing. A criterion with a `gates` block but no
 `freshness_sla_days`, or a gate that names a job/step which does not exist, is a
 violation.
+
+### reusable-codecov-upload-check.yml
+
+**Purpose.** Stops a `codecov.yml` coverage gate from reading as enforcement
+when Codecov can receive no data. The check looks for a workflow `uses:` line that
+references `codecov/codecov-action` whenever the configuration file exists. It
+starts **report-only**: a warning, exit `0`, and no required-check failure.
+After a repository fixes its coverage upload, that repository sets
+`enforce: true` to turn the same finding into a failure. Per-repository upload
+fixes stay in their own issues and pull requests.
+
+**Inputs.**
+
+| Input | Type | Required | Default | When to change it |
+|---|---|---|---|---|
+| `config-file` | string | no | `codecov.yml` | Only if the codecov configuration has another name. |
+| `workflows-dir` | string | no | `.github/workflows` | Only if workflows are not under the standard path. |
+| `action` | string | no | `codecov/codecov-action` | Only to require a different coverage-upload action, without its `@ref`. |
+| `enforce` | boolean | no | `false` | Set `true` after a workflow references the upload action (and the repository's actual upload works). `false` warns and passes. |
+| `runs-on` | string | no | `ubuntu-26.04` | Only to change the runner label. |
+
+**Usage.**
+
+```yaml
+jobs:
+  codecov-upload:
+    uses: tuna-os/.github/.github/workflows/reusable-codecov-upload-check.yml@fded0603d7e383990e8259141419fe6c1d641f41 # main
+    with:
+      enforce: false   # report-only until the coverage upload is fixed
+
+  # After this repository's test workflow references the upload action and
+  # produces a coverage report:
+  codecov-upload-enforcing:
+    uses: tuna-os/.github/.github/workflows/reusable-codecov-upload-check.yml@fded0603d7e383990e8259141419fe6c1d641f41 # main
+    with:
+      enforce: true
+```
+
+The two jobs above are alternatives, not a pair to add together.
+
+**Notes.**
+
+- No `codecov.yml`: the check is a no-op, including in enforce mode.
+- `codecov.yml` with no `workflows-dir`: the check reports a violation.
+- The check scans `*.yml` and `*.yaml` under `workflows-dir` for a line
+  starting with `uses: <action>@`, whatever ref follows `@`. It accepts tag
+  pins, SHA pins, and references covered by `actions.lock`. It is a text
+  check: a commented-out `# uses:` line does not satisfy it, and a step that
+  prints such a line would.
+- This is a wiring check. It does not prove that an upload step runs,
+  that Codecov accepts the report, or that the coverage number meets the
+  configured target. It proves that the declared gate has a workflow feed to
+  repair and monitor.
+- The check runs on any event after the caller's checkout of the tree being
+  tested. It scans the checked-out files, not the base branch.
 
 ### reusable-fork-safety.yml
 
@@ -623,6 +680,7 @@ workflows' `@main` references run the commit locked in this repository's
 | `publish-flatpak` fails `missing oci-x86_64` | `download-artifact` with a single-match `pattern` flattens into the job root | The workflow downloads each arch by explicit name+path, not by pattern; do not change this to a glob. |
 | `reusable-ci-contract` reports "not reachable" | A gate workflow is not tied to an active trigger through a `uses:` chain | Wire the gate into a workflow with a live trigger (`push`, `pull_request`, `schedule`, …). |
 | `reusable-ci-contract` reports "missing freshness_sla_days" | A criterion has a `gates` block but no freshness SLA | Add `freshness_sla_days` to that criterion. |
+| `reusable-codecov-upload-check` warns about `codecov.yml` | No workflow under `workflows-dir` references `codecov/codecov-action` | Add the coverage upload in the repository, then set `enforce: true`. To check only the upload wiring without adopting Codecov, remove `codecov.yml`. |
 | `reusable-first-contributor` never greets | Author already has a prior issue/PR, or is a bot | Expected for repeat contributors and `[bot]` / `dependabot` / `github-actions`. |
 
 ## Related
