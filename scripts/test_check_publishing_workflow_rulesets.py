@@ -112,6 +112,31 @@ class TestRulesetChecks(unittest.TestCase):
                         lambda endpoint: endpoints.append(endpoint) or [])
         self.assertEqual(endpoints, ["repos/tuna-os/repo/rules/branches/release%2Fcandidate"])
 
+    def test_hyphenated_branch_ref_and_api_endpoint(self):
+        refs = check.workflow_refs(
+            "jobs:\n"
+            "  publish:\n"
+            "    if: github.ref == 'refs/heads/release-candidate'\n"
+            "    permissions:\n"
+            "      contents: write\n"
+        )
+        self.assertEqual(
+            [(ref.ref, ref.line, ref.kind) for ref in refs],
+            [("refs/heads/release-candidate", 3, "branch")],
+        )
+
+        endpoints = []
+        check.check_ref(
+            "tuna-os/repo",
+            "build.yml",
+            refs[0],
+            lambda endpoint: endpoints.append(endpoint) or [],
+        )
+        self.assertEqual(
+            endpoints,
+            ["repos/tuna-os/repo/rules/branches/release-candidate"],
+        )
+
 
 class TestConfiguration(unittest.TestCase):
     def test_config_has_managed_repositories(self):

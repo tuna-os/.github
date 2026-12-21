@@ -15,7 +15,7 @@ from urllib.parse import quote
 ORG = "tuna-os"
 WRITE_SCOPES = {"packages", "contents", "id-token"}
 KEY_VALUE = re.compile(r"^([A-Za-z0-9_-]+)\s*:\s*(.*?)\s*$")
-BRANCH_REF = re.compile(r"refs/heads/([A-Za-z0-9._/-]+)")
+BRANCH_REF = re.compile(r"refs/heads/([-A-Za-z0-9._/]+)")
 BRANCH_COMPARISON = re.compile(r"(?:==|!=)")
 TAG_RULESET_INCLUDES = {"*", "v*", "v**", "~ALL"}
 
