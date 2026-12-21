@@ -52,6 +52,11 @@ NPM_OPTIONS_WITH_VALUES = {
     "--userconfig",
     "--workspace",
 }
+SECRET_CONTEXT_REFERENCE = re.compile(
+    r"\bsecrets\s*(?:\.|\[\s*['\"])\s*[A-Za-z_]"
+    r"|\bgithub\s*(?:\.\s*token\b|\[\s*['\"]token['\"]\s*\])",
+    re.IGNORECASE,
+)
 
 
 def _run_blocks(text):
@@ -168,6 +173,25 @@ def _package_arguments(tokens):
         if _is_package_argument(token):
             result.append(token)
     return result
+
+
+def _pip_direct_references(arguments):
+    """Return whether pip arguments contain a direct URL or VCS reference."""
+    skip_next = False
+    for argument in arguments:
+        if skip_next:
+            skip_next = False
+            continue
+        if argument in OPTIONS_WITH_VALUES:
+            skip_next = True
+            continue
+        if argument.startswith("--") and "=" in argument:
+            continue
+        if argument.startswith(
+            ("http://", "https://", "git+", "hg+", "svn+", "bzr+")
+        ):
+            return True
+    return False
 
 
 def _npx_package_arguments(arguments):
@@ -432,8 +456,10 @@ def _executes_downloaded_file(segments, download_index, target):
     return None
 
 
-def _downloaded_code_is_executed(tokens):
+def _downloaded_code_execution_indices(tokens):
+    """Return command-segment indexes that execute downloaded or mutable code."""
     segments = list(_download_segments(tokens))
+    executions = set()
     for index, (segment, following_operator) in enumerate(segments):
         start = _command_start(segment)
         if start >= len(segment):
@@ -449,7 +475,7 @@ def _downloaded_code_is_executed(tokens):
                 _is_mutable_flake_reference(argument) for argument in arguments[1:]
             )
         ):
-            return True
+            executions.add(index)
 
         if (
             command == "go"
@@ -457,7 +483,7 @@ def _downloaded_code_is_executed(tokens):
             and arguments[0] in {"install", "run"}
             and any("@latest" in argument for argument in arguments[1:])
         ):
-            return True
+            executions.add(index)
 
         if following_operator == "|" and command in {"curl", "wget"}:
             pipeline_index = index + 1
@@ -482,7 +508,8 @@ def _downloaded_code_is_executed(tokens):
                         "ruby",
                     }
                 ):
-                    return True
+                    executions.add(index)
+                    break
                 pipeline_index += 1
 
         if command in {"curl", "wget"}:
@@ -492,8 +519,8 @@ def _downloaded_code_is_executed(tokens):
                 if execution_index is not None and not _downloaded_file_is_verified(
                     segments, index, execution_index, target
                 ):
-                    return True
-    return False
+                    executions.add(execution_index)
+    return executions
 
 
 def _goreleaser_action_findings(text, source, job_contexts):
@@ -613,7 +640,7 @@ def _job_contexts(text):
         )
     }
     global_secrets = any(
-        re.search(r"\b(?:secrets\.|github\.token)", line)
+        SECRET_CONTEXT_REFERENCE.search(line)
         for index, line in enumerate(lines)
         if index not in job_lines
     )
@@ -631,7 +658,7 @@ def _job_contexts(text):
         )
         writes = has_job_permissions if declares_permissions else global_write
         has_secrets = global_secrets or any(
-            re.search(r"\b(?:secrets\.|github\.token)", line) for line in job_lines
+            SECRET_CONTEXT_REFERENCE.search(line) for line in job_lines
         )
         contexts.append((start + 1, end, writes or has_secrets))
     return contexts
@@ -660,6 +687,7 @@ def scan_workflow_text(text, source):
     job_contexts = _job_contexts(text)
     findings = _goreleaser_action_findings(text, source, job_contexts)
     has_npm_lockfile = _has_npm_lockfile(source)
+    sensitive_job_tokens = {}
     for line_number, shell_text in _run_blocks(text):
         normalized = re.sub(r"\\\s*\n", " ", shell_text)
         try:
@@ -673,12 +701,13 @@ def scan_workflow_text(text, source):
         for nested_tokens in token_streams[1:]:
             tokens.extend(["\n", *nested_tokens])
         sensitive = _is_sensitive_job(line_number, job_contexts)
-        if sensitive and _downloaded_code_is_executed(tokens):
-            findings.append(
-                f"{source}:{line_number}: downloaded or mutable code is executed "
-                "in a credentialed or write-enabled job; pin the source and verify "
-                "its integrity"
+        if sensitive:
+            job_index = next(
+                index
+                for index, (start, end, _) in enumerate(job_contexts)
+                if start <= line_number <= end
             )
+            sensitive_job_tokens.setdefault(job_index, []).append((line_number, tokens))
         for kind, arguments in _commands(tokens):
             if kind in {"npx", "npm-exec"} and sensitive:
                 command = "npm exec" if kind == "npm-exec" else "npx"
@@ -727,6 +756,12 @@ def scan_workflow_text(text, source):
                         "use --require-hashes"
                     )
                     continue
+            if kind == "pip" and _pip_direct_references(arguments):
+                findings.append(
+                    f"{source}:{line_number}: pip direct reference is unsupported; "
+                    "use a requirements file with --require-hashes and explicit "
+                    "package hashes"
+                )
             if kind == "pip" and sensitive and "--require-hashes" not in arguments:
                 packages = [
                     name
@@ -747,6 +782,27 @@ def scan_workflow_text(text, source):
                     f"{source}:{line_number}: {command} install of {package!r} "
                     "has no exact version pin or hash"
                 )
+    for blocks in sensitive_job_tokens.values():
+        combined_tokens = []
+        segment_blocks = []
+        for block_index, (_, tokens) in enumerate(blocks):
+            if combined_tokens:
+                combined_tokens.append("\n")
+            segment_blocks.extend(
+                block_index for _ in _download_segments(tokens)
+            )
+            combined_tokens.extend(tokens)
+        execution_blocks = {
+            segment_blocks[index]
+            for index in _downloaded_code_execution_indices(combined_tokens)
+        }
+        for block_index in sorted(execution_blocks):
+            line_number = blocks[block_index][0]
+            findings.append(
+                f"{source}:{line_number}: downloaded or mutable code is executed "
+                "in a credentialed or write-enabled job; pin the source and verify "
+                "its integrity"
+            )
     return findings
 
 

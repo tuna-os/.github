@@ -195,6 +195,62 @@ jobs:
         self.assertEqual(len(findings), 2)
         self.assertTrue(all("hash" in finding.lower() for finding in findings))
 
+    def test_direct_pip_references_are_reported_in_privileged_jobs(self):
+        text = """\
+jobs:
+  build:
+    permissions:
+      packages: write
+    steps:
+      - run: pip install git+https://example.invalid/project.git
+      - run: pip install https://example.invalid/package.tar.gz
+"""
+        findings = self.scan_repository(text)
+        self.assertEqual(len(findings), 2)
+        self.assertTrue(
+            all("direct reference" in finding.lower() for finding in findings)
+        )
+
+    def test_direct_pip_references_are_reported_in_ordinary_jobs(self):
+        text = """\
+jobs:
+  build:
+    steps:
+      - run: pip install git+https://example.invalid/project.git
+      - run: pip install https://example.invalid/package.tar.gz
+"""
+        findings = self.scan_repository(text)
+        self.assertEqual(len(findings), 2)
+        self.assertTrue(
+            all("direct reference" in finding.lower() for finding in findings)
+        )
+
+    def test_bracket_form_job_secret_requires_hashed_pip_install(self):
+        text = """\
+jobs:
+  build:
+    env:
+      TOKEN: ${{ secrets['TOKEN'] }}
+    steps:
+      - run: pip install requests==2.32.3
+"""
+        findings = self.scan_repository(text)
+        self.assertEqual(len(findings), 1)
+        self.assertIn("--require-hashes", findings[0])
+
+    def test_bracket_form_global_github_token_requires_hashed_pip_install(self):
+        text = """\
+env:
+  TOKEN: ${{ github['token'] }}
+jobs:
+  build:
+    steps:
+      - run: pip install requests==2.32.3
+"""
+        findings = self.scan_repository(text)
+        self.assertEqual(len(findings), 1)
+        self.assertIn("--require-hashes", findings[0])
+
     def test_jobs_key_with_comment_keeps_job_permission_checks(self):
         text = """\
 jobs: # workflow jobs
@@ -358,6 +414,20 @@ jobs:
       - run: nix run nixpkgs#hello
 """
         self.assertEqual(self.scan_repository(text), [])
+
+    def test_write_enabled_job_reports_code_downloaded_and_executed_across_steps(self):
+        text = """\
+jobs:
+  build:
+    permissions:
+      packages: write
+    steps:
+      - run: curl -fsSLo /tmp/tool https://example.invalid/tool
+      - run: /tmp/tool
+"""
+        findings = self.scan_repository(text)
+        self.assertEqual(len(findings), 1)
+        self.assertIn("downloaded", findings[0].lower())
 
     def test_pinned_nixpkgs_reference_is_clean(self):
         text = """\
