@@ -132,6 +132,33 @@ jobs:
         self.assertEqual(len(findings), 1)
         self.assertIn("demo", findings[0])
 
+    def test_pip_global_options_before_install_are_scanned(self):
+        text = """\
+jobs:
+  build:
+    steps:
+      - run: python -m pip --quiet install requests
+      - run: pip --isolated --timeout 30 install urllib3
+"""
+        findings = self.scan_repository(text)
+        self.assertEqual(len(findings), 2)
+        self.assertTrue(any("requests" in finding for finding in findings))
+        self.assertTrue(any("urllib3" in finding for finding in findings))
+
+    def test_pip_global_options_before_install_require_hashes_in_sensitive_jobs(self):
+        text = """\
+jobs:
+  build:
+    permissions:
+      packages: write
+    steps:
+      - run: python -m pip --quiet install requests==2.32.3
+      - run: pip --isolated install urllib3==2.3.0
+"""
+        findings = self.scan_repository(text)
+        self.assertEqual(len(findings), 2)
+        self.assertTrue(all("--require-hashes" in finding for finding in findings))
+
     def test_shell_command_strings_are_scanned_for_unpinned_installs(self):
         text = """\
 jobs:

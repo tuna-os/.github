@@ -39,6 +39,33 @@ OPTIONS_WITH_VALUES = {
     "--requirement",
     "--trusted-host",
 }
+PIP_GLOBAL_OPTIONS_WITH_VALUES = {
+    "--cache-dir",
+    "--cert",
+    "--client-cert",
+    "--exists-action",
+    "--keyring-provider",
+    "--log",
+    "--proxy",
+    "--python",
+    "--retries",
+    "--timeout",
+    "--trusted-host",
+    "--use-deprecated",
+    "--use-feature",
+}
+PIP_GLOBAL_OPTIONS = {
+    "--debug",
+    "--disable-pip-version-check",
+    "--isolated",
+    "--no-cache-dir",
+    "--no-color",
+    "--no-input",
+    "--no-python-version-warning",
+    "--require-virtualenv",
+    "--verbose",
+    "--quiet",
+}
 NPM_OPTIONS_WITH_VALUES = {
     "-C",
     "-w",
@@ -247,22 +274,21 @@ def _commands(tokens):
         token = segment[index]
         kind = None
         start = index + 1
-        if (
-            re.fullmatch(r"pip(?:\d+(?:\.\d+)?)?", token)
-            and index + 1 < len(segment)
-            and segment[index + 1] == "install"
-        ):
-            kind = "pip"
-            start = index + 2
+        pip_index = None
+        if re.fullmatch(r"pip(?:\d+(?:\.\d+)?)?", token):
+            pip_index = index
         elif (
             re.fullmatch(r"python(?:\d+(?:\.\d+)?)?", token)
-            and index + 3 < len(segment)
+            and index + 2 < len(segment)
             and segment[index + 1] == "-m"
             and segment[index + 2] == "pip"
-            and segment[index + 3] == "install"
         ):
-            kind = "pip"
-            start = index + 4
+            pip_index = index + 2
+        if pip_index is not None:
+            install_index = _pip_install_index(segment, pip_index + 1)
+            if install_index is not None:
+                kind = "pip"
+                start = install_index + 1
         elif token == "npm":
             npm_index = index + 1
             while npm_index < len(segment):
@@ -293,6 +319,27 @@ def _commands(tokens):
 
         if kind is not None:
             yield kind, segment[start:]
+
+
+def _pip_install_index(segment, index):
+    """Return the pip install subcommand after any recognized global options."""
+    while index < len(segment):
+        token = segment[index]
+        if token == "install":
+            return index
+        if token in PIP_GLOBAL_OPTIONS_WITH_VALUES:
+            index += 2
+            continue
+        if any(
+            token.startswith(option + "=") for option in PIP_GLOBAL_OPTIONS_WITH_VALUES
+        ):
+            index += 1
+            continue
+        if token in PIP_GLOBAL_OPTIONS or re.fullmatch(r"-[vq]+", token):
+            index += 1
+            continue
+        break
+    return None
 
 
 def _command_start(segment):
