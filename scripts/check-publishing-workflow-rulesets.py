@@ -97,6 +97,11 @@ def workflow_refs(text: str) -> list[WorkflowRef]:
         if raw.lstrip().startswith("#"):
             continue
         entry = _entry(raw)
+        if not entry and raw.lstrip().startswith("- "):
+            indent = len(raw) - len(raw.lstrip(" "))
+            item_entry = _entry(raw[indent + 2:])
+            if item_entry:
+                entry = (indent + 2, item_entry[1], item_entry[2])
         if not entry or entry[1] != "if":
             continue
         indent, _, value = entry

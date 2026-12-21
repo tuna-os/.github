@@ -1,0 +1,9 @@
+jobs:
+  publish:
+    steps:
+      - if: >-
+          github.ref ==
+          'refs/heads/stable'
+        run: echo publishing
+    permissions:
+      contents: write
