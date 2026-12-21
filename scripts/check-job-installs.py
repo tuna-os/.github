@@ -422,14 +422,21 @@ def _download_target(command, arguments):
             if index > 0 and arguments[index - 1] == "2":
                 continue
             return arguments[index + 1] if index + 1 < len(arguments) else None
+        if argument.startswith(">") and len(argument) > 1:
+            return argument.lstrip(">")
         if command == "curl" and argument in {"-o", "--output"}:
             return arguments[index + 1] if index + 1 < len(arguments) else None
         if command == "wget" and argument in {"-O", "--output-document"}:
             return arguments[index + 1] if index + 1 < len(arguments) else None
         if argument.startswith("--output=") or argument.startswith("--output-document="):
             return argument.partition("=")[2]
-        if command == "curl" and argument.startswith("-") and argument.endswith("o"):
-            return arguments[index + 1] if index + 1 < len(arguments) else None
+        if command == "curl" and argument.startswith("-") and not argument.startswith("--"):
+            output_option = argument.find("o", 1)
+            if output_option != -1:
+                attached_target = argument[output_option + 1 :]
+                return attached_target or (
+                    arguments[index + 1] if index + 1 < len(arguments) else None
+                )
     if any(argument == "-O" for argument in arguments):
         url = next(
             (argument for argument in arguments if argument.startswith(("http://", "https://"))),
@@ -477,6 +484,19 @@ def _is_mutable_flake_reference(argument):
     return revision is None or re.fullmatch(
         r"[0-9a-f]{40}", revision, re.IGNORECASE
     ) is None
+
+
+def _is_mutable_go_reference(argument):
+    match = re.search(r"@([^@]+)$", argument)
+    if match is None:
+        return False
+    query = match.group(1)
+    exact_version = re.fullmatch(
+        r"v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?",
+        query,
+    )
+    commit = re.fullmatch(r"[0-9a-fA-F]{7,40}", query)
+    return exact_version is None and commit is None
 
 
 def _executes_downloaded_file(segments, download_index, target):
@@ -532,7 +552,7 @@ def _downloaded_code_execution_indices(tokens):
             command == "go"
             and arguments
             and arguments[0] in {"install", "run"}
-            and any("@latest" in argument for argument in arguments[1:])
+            and any(_is_mutable_go_reference(argument) for argument in arguments[1:])
         ):
             executions.add(index)
 

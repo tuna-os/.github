@@ -480,6 +480,36 @@ jobs:
         self.assertEqual(len(findings), 1)
         self.assertIn("downloaded", findings[0].lower())
 
+    def test_write_enabled_job_reports_go_branch_queries(self):
+        text = """\
+jobs:
+  build:
+    permissions:
+      contents: write
+    steps:
+      - run: go install example.com/tool@main
+      - run: go run example.com/tool@release-branch
+      - run: go install example.com/pinned@v1.2.3
+      - run: go run example.com/commit@abcdef1234567
+"""
+        findings = self.scan_repository(text)
+        self.assertEqual(len(findings), 2)
+        self.assertTrue(all("downloaded" in finding.lower() for finding in findings))
+
+    def test_write_enabled_job_reports_compact_curl_download_destinations(self):
+        text = """\
+jobs:
+  build:
+    permissions:
+      contents: write
+    steps:
+      - run: curl -fsSL https://example.invalid/install.sh >/tmp/install.sh && bash /tmp/install.sh
+      - run: curl -fsSL -o/tmp/tool https://example.invalid/tool && /tmp/tool
+"""
+        findings = self.scan_repository(text)
+        self.assertEqual(len(findings), 2)
+        self.assertTrue(all("downloaded" in finding.lower() for finding in findings))
+
     def test_pinned_nixpkgs_reference_is_clean(self):
         text = """\
 jobs:
