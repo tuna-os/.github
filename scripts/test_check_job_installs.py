@@ -17,6 +17,17 @@ _spec.loader.exec_module(check)
 
 
 class TestScanWorkflowText(unittest.TestCase):
+    def scan_repository(self, text, *, lockfile=False):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            workflows = root / ".github" / "workflows"
+            workflows.mkdir(parents=True)
+            workflow = workflows / "ci.yml"
+            workflow.write_text(text)
+            if lockfile:
+                (root / "package-lock.json").write_text("{}")
+            return check.scan_workflow_text(text, str(workflow))
+
     def test_reports_unpinned_pypi_and_npm_installs(self):
         text = """\
 jobs:
@@ -141,6 +152,118 @@ jobs:
         findings = check.scan_workflow_text(text, "ci.yml")
         self.assertEqual(len(findings), 1)
         self.assertIn("prettier", findings[0])
+
+    def test_write_enabled_job_requires_hashed_pip_installs(self):
+        text = """\
+jobs:
+  build:
+    permissions:
+      packages: write
+    steps:
+      - run: pip install requests==2.32.3
+      - run: pip install -r requirements.txt
+"""
+        findings = self.scan_repository(text)
+        self.assertEqual(len(findings), 2)
+        self.assertTrue(all("hash" in finding.lower() for finding in findings))
+
+    def test_requirements_file_without_hash_enforcement_is_reported(self):
+        text = """\
+jobs:
+  build:
+    steps:
+      - run: pip install -r requirements.txt
+"""
+        findings = self.scan_repository(text)
+        self.assertEqual(len(findings), 1)
+        self.assertIn("--require-hashes", findings[0])
+
+    def test_workflow_write_permission_applies_to_jobs(self):
+        text = """\
+permissions:
+  contents: write
+jobs:
+  build:
+    steps:
+      - run: pip install requests==2.32.3
+"""
+        findings = self.scan_repository(text)
+        self.assertEqual(len(findings), 1)
+        self.assertIn("--require-hashes", findings[0])
+
+    def test_job_permissions_override_workflow_write_permission(self):
+        text = """\
+permissions:
+  contents: write
+jobs:
+  build:
+    permissions:
+      contents: read
+    steps:
+      - run: pip install requests==2.32.3
+"""
+        self.assertEqual(self.scan_repository(text), [])
+
+    def test_secret_bearing_job_requires_npm_ci(self):
+        text = """\
+jobs:
+  build:
+    env:
+      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+    steps:
+      - run: npm install left-pad@1.3.0
+"""
+        findings = self.scan_repository(text, lockfile=True)
+        self.assertEqual(len(findings), 1)
+        self.assertIn("npm ci", findings[0])
+
+    def test_write_enabled_job_rejects_pinned_npx(self):
+        text = """\
+jobs:
+  build:
+    permissions:
+      packages: write
+    steps:
+      - run: npx prettier@3.5.3 --check .
+"""
+        findings = self.scan_repository(text, lockfile=True)
+        self.assertEqual(len(findings), 1)
+        self.assertIn("committed npm lockfile", findings[0])
+
+    def test_bare_npm_install_is_reported(self):
+        text = """\
+jobs:
+  build:
+    steps:
+      - run: npm install
+"""
+        findings = self.scan_repository(text, lockfile=True)
+        self.assertEqual(len(findings), 1)
+        self.assertIn("lockfile", findings[0])
+
+    def test_privileged_npm_ci_requires_a_lockfile(self):
+        text = """\
+jobs:
+  build:
+    permissions:
+      contents: write
+    steps:
+      - run: npm ci
+"""
+        findings = self.scan_repository(text)
+        self.assertEqual(len(findings), 1)
+        self.assertIn("lockfile", findings[0])
+
+    def test_privileged_npm_ci_with_lockfile_is_clean(self):
+        text = """\
+jobs:
+  build:
+    permissions:
+      contents: write
+    steps:
+      - run: npm ci
+"""
+        self.assertEqual(self.scan_repository(text, lockfile=True), [])
 
 
 class TestMain(unittest.TestCase):

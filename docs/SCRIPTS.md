@@ -37,7 +37,7 @@ The established validation scripts below are dependency-free (written using Pyth
 | [`auto-qa-tuner.mjs`](#5-auto-qa-tunermjs) | Self-tunes QA gate threshold parameters based on workflow outcome observations | `scripts/` | None: run it by hand. `script-self-tests.yml` runs its tests |
 | [`roadmap-index.py`](#6-roadmap-indexpy) | Verifies and regenerates `ROADMAP-INDEX.md` inventory against live GitHub API data | `scripts/` | `roadmap-index-automation.yml` |
 | [`check-workflow-path-filters.py`](#7-check-workflow-path-filterspy) | Fails on a pull request `paths:` filter that has no listed reason | `scripts/` (synced to `project-starter/scripts/`) | `workflow-permissions-check.yml` (step `Check pull request path filters`). `script-self-tests.yml` runs its tests |
-| [`check-job-installs.py`](#9-check-job-installspy) | Reports unpinned PyPI/npm packages installed in workflow `run:` steps | `scripts/` | `actions-security.yml` (report-only). `script-self-tests.yml` runs its tests |
+| [`check-job-installs.py`](#9-check-job-installspy) | Reports unsafe PyPI/npm installs in workflow `run:` steps, including installs in credentialed or write-enabled jobs | `scripts/` | `actions-security.yml` (report-only). `script-self-tests.yml` runs its tests |
 | [`test-codecov-upload-check.py`](../scripts/test-codecov-upload-check.py) | Tests the reusable Codecov upload check in report-only and enforcing modes | `scripts/` | `script-self-tests.yml` runs it |
 | [`enrollment-report.py`](../organization/README.md) | Experimental read-only policy conformance report over local checkouts | `scripts/` | `enrollment-prototype-test.yml` (tests only) |
 
@@ -369,7 +369,9 @@ python3 scripts/test_check_closing_keywords.py
 ### 9. `check-job-installs.py`
 
 #### Purpose & Policy Background
-Reports PyPI and npm packages installed by GitHub Actions `run:` steps without an exact version pin or hash. It scans `pip install`, `npm install` / `npm i`, and `npx` invocations; package ranges such as `>=4,<5` or `^1.2.0` are not exact pins. It does not inspect lockfiles or downloaded scripts.
+Scans `pip install`, `npm install` / `npm i`, and `npx` invocations in GitHub Actions `run:` steps. It reports package installs without an exact version pin or hash, `pip install -r` commands without `--require-hashes`, and bare `npm install` commands that resolve dependencies from a manifest.
+
+Jobs with write permissions (at the workflow or job level) or references to GitHub secrets or `github.token` use a stricter policy: pip installs must use `--require-hashes` and provide package hashes, and npm must use `npm ci` with a repository-root `package-lock.json` or `npm-shrinkwrap.json`. `npx` downloads are also rejected in these jobs; use a locked local executable instead. Job-level permissions override workflow-level permissions. The checker verifies the npm lockfile exists; `npm ci` enforces its consistency when run.
 
 The check is report-only in this repository's `actions-security.yml` job. To use it in another repository, copy `scripts/check-job-installs.py` there and run it from an existing workflow:
 

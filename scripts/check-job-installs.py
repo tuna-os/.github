@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Find unpinned PyPI and npm packages installed by GitHub Actions jobs.
+"""Find unsafe PyPI and npm installs in GitHub Actions jobs.
 
 Usage:
     python3 check-job-installs.py .github/workflows [--report-only] [--json]
@@ -177,7 +177,7 @@ def _npx_package_arguments(arguments):
 
 
 def _commands(tokens):
-    """Yield (kind, arguments) for pip, npm install, and npx invocations."""
+    """Yield (kind, arguments) for pip, npm install/ci, and npx invocations."""
     segments = []
     current = []
     for token in tokens:
@@ -231,6 +231,9 @@ def _commands(tokens):
             if segment[index + 1] in {"install", "i"}:
                 kind = "npm"
                 start = index + 2
+            elif segment[index + 1] == "ci":
+                kind = "npm-ci"
+                start = index + 2
         elif token == "npx":
             kind = "npx"
 
@@ -266,17 +269,172 @@ def _unpinned_packages(kind, arguments):
     return packages
 
 
+def _permission_block_has_write(lines, key_indent):
+    key = re.compile(rf"^ {{0,{key_indent}}}permissions\s*:\s*(.*)$")
+    for index, line in enumerate(lines):
+        match = key.match(line)
+        if match is None or len(line) - len(line.lstrip()) != key_indent:
+            continue
+        values = [match.group(1)]
+        for child in lines[index + 1 :]:
+            if child.strip() and len(child) - len(child.lstrip()) <= key_indent:
+                break
+            values.append(child)
+        return bool(
+            re.search(
+                r"(?m)(?:^|[{,\s])(?:[A-Za-z_][A-Za-z0-9_-]*:\s*)?"
+                r"write(?:-all)?(?=$|[},\s#])",
+                "\n".join(values),
+            )
+        )
+    return False
+
+
+def _job_contexts(text):
+    """Return (start, end, sensitive) ranges for workflow jobs."""
+    lines = text.splitlines()
+    jobs_start = next(
+        (index for index, line in enumerate(lines) if line == "jobs:"), None
+    )
+    if jobs_start is None:
+        return []
+
+    job_starts = []
+    for index in range(jobs_start + 1, len(lines)):
+        line = lines[index]
+        if line.strip() and len(line) - len(line.lstrip()) == 0:
+            break
+        if re.match(r"^  [A-Za-z0-9_-]+\s*:\s*(?:#.*)?$", line):
+            job_starts.append(index)
+
+    global_write = _permission_block_has_write(lines, 0)
+    job_lines = {
+        line_index
+        for position, start in enumerate(job_starts)
+        for line_index in range(
+            start,
+            job_starts[position + 1] if position + 1 < len(job_starts) else len(lines),
+        )
+    }
+    global_secrets = any(
+        re.search(r"\b(?:secrets\.|github\.token)", line)
+        for index, line in enumerate(lines)
+        if index not in job_lines
+    )
+    contexts = []
+    for position, start in enumerate(job_starts):
+        end = (
+            job_starts[position + 1]
+            if position + 1 < len(job_starts)
+            else len(lines)
+        )
+        job_lines = lines[start:end]
+        has_job_permissions = _permission_block_has_write(job_lines, 4)
+        declares_permissions = any(
+            re.match(r"^ {4}permissions\s*:", line) for line in job_lines
+        )
+        writes = has_job_permissions if declares_permissions else global_write
+        has_secrets = global_secrets or any(
+            re.search(r"\b(?:secrets\.|github\.token)", line) for line in job_lines
+        )
+        contexts.append((start + 1, end, writes or has_secrets))
+    return contexts
+
+
+def _is_sensitive_job(line_number, contexts):
+    return any(
+        start <= line_number <= end and sensitive
+        for start, end, sensitive in contexts
+    )
+
+
+def _has_npm_lockfile(source):
+    workflow = Path(source)
+    if not workflow.is_file():
+        return False
+    root = workflow.parent.parent.parent
+    return any(
+        (root / name).is_file()
+        for name in ("package-lock.json", "npm-shrinkwrap.json")
+    )
+
+
 def scan_workflow_text(text, source):
     """Return human-readable findings for a single workflow's `run:` steps."""
     findings = []
+    job_contexts = _job_contexts(text)
+    has_npm_lockfile = _has_npm_lockfile(source)
     for line_number, shell_text in _run_blocks(text):
         normalized = re.sub(r"\\\s*\n", " ", shell_text)
         try:
             tokens = _tokens(normalized)
         except ValueError as error:
-            findings.append(f"{source}:{line_number}: could not parse shell command: {error}")
+            findings.append(
+                f"{source}:{line_number}: could not parse shell command: {error}"
+            )
             continue
         for kind, arguments in _commands(tokens):
+            sensitive = _is_sensitive_job(line_number, job_contexts)
+            if kind == "npx" and sensitive:
+                findings.append(
+                    f"{source}:{line_number}: npx can fetch packages outside the "
+                    "committed npm lockfile in credentialed or write-enabled jobs; "
+                    "use npm ci and a locked local executable"
+                )
+                continue
+            if kind == "npm":
+                if sensitive:
+                    findings.append(
+                        f"{source}:{line_number}: npm install is not allowed in "
+                        "credentialed or write-enabled jobs; use npm ci with a "
+                        "committed lockfile"
+                    )
+                    continue
+                if not _package_arguments(arguments):
+                    findings.append(
+                        f"{source}:{line_number}: bare npm install can install "
+                        "unpinned manifest dependencies; use npm ci with a lockfile"
+                    )
+                    continue
+            elif kind == "npm-ci" and sensitive and not has_npm_lockfile:
+                findings.append(
+                    f"{source}:{line_number}: privileged npm ci requires a "
+                    "committed npm lockfile (package-lock.json or npm-shrinkwrap.json)"
+                )
+                continue
+            if kind == "pip" and "--require-hashes" not in arguments:
+                has_requirements_file = (
+                    "--requirement" in arguments
+                    or "-r" in arguments
+                    or any(
+                        argument.startswith("--requirement=")
+                        for argument in arguments
+                    )
+                    or any(
+                        argument.startswith("-r") and len(argument) > 2
+                        for argument in arguments
+                    )
+                )
+                if has_requirements_file:
+                    findings.append(
+                        f"{source}:{line_number}: pip requirements installs must "
+                        "use --require-hashes"
+                    )
+                    continue
+            if kind == "pip" and sensitive and "--require-hashes" not in arguments:
+                packages = [
+                    name
+                    for argument in _package_arguments(arguments)
+                    if (name := _pypi_name_and_pin(argument)[0]) is not None
+                ]
+                if packages:
+                    findings.append(
+                        f"{source}:{line_number}: credentialed or write-enabled "
+                        "pip install of "
+                        f"{', '.join(repr(name) for name in packages)} requires "
+                        "--require-hashes and package hashes"
+                    )
+                    continue
             for package in _unpinned_packages(kind, arguments):
                 findings.append(
                     f"{source}:{line_number}: {kind} install of {package!r} "
@@ -292,9 +450,11 @@ def find_workflow_files(directory):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(
-        description="Report PyPI/npm installs without exact pins in workflow jobs."
+        description="Report unsafe PyPI/npm installs in workflow jobs."
     )
-    parser.add_argument("directory", type=Path, help="Directory containing workflow YAML files.")
+    parser.add_argument(
+        "directory", type=Path, help="Directory containing workflow YAML files."
+    )
     parser.add_argument(
         "--report-only",
         action="store_true",
@@ -313,11 +473,11 @@ def main(argv=None):
     if args.json:
         print(json.dumps({"findings": findings}))
     elif findings:
-        print(f"Found {len(findings)} unpinned package install(s):")
+        print(f"Found {len(findings)} unsafe package install(s):")
         for finding in findings:
             print(f"  {finding}")
     else:
-        print("No unpinned PyPI/npm package installs found.")
+        print("No unsafe PyPI/npm package installs found.")
 
     return 0 if args.report_only or not findings else 1
 
