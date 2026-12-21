@@ -47,6 +47,7 @@ jobs:
             scripts/test_check_workflow_path_filters.py \
             scripts/test_check_closing_keywords.py \
             scripts/test_check_workflow_permissions.py \
+            scripts/test_check_job_installs.py \
             scripts/test_check_publishing_workflow_rulesets.py \
             .github/scripts/test_ci_contract.py \
             .github/scripts/test_fork_safety.py \
