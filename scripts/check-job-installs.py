@@ -15,6 +15,7 @@ import re
 import shlex
 import sys
 from pathlib import Path
+from urllib.parse import urlsplit
 
 RUN_STEP = re.compile(r"^(\s*)(-\s+)?run\s*:\s*(.*)$")
 PACKAGE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*")
@@ -417,6 +418,31 @@ def _shell_command_streams(tokens):
 
 def _download_target(command, arguments):
     """Return an explicit or inferred destination for curl/wget downloads."""
+    wget_cluster_option = None
+    wget_cluster_value = None
+    if command == "wget":
+        for index, argument in enumerate(arguments):
+            if argument == "--":
+                break
+            if not argument.startswith("-") or argument.startswith("--"):
+                continue
+            cluster = argument[1:]
+            for position, option in enumerate(cluster):
+                if option in {"O", "P"}:
+                    wget_cluster_option = option
+                    wget_cluster_value = (
+                        cluster[position + 1 :]
+                        if position + 1 < len(cluster)
+                        else (
+                            arguments[index + 1]
+                            if index + 1 < len(arguments)
+                            else None
+                        )
+                    )
+                    break
+            if wget_cluster_option:
+                break
+
     redirect_target = None
     for index, argument in enumerate(arguments):
         if argument in {">", ">>", "&>", "&>>"}:
@@ -452,6 +478,9 @@ def _download_target(command, arguments):
             or argument == "--output-document=-"
             for index, argument in enumerate(arguments)
         )
+        writes_to_stdout = writes_to_stdout or (
+            wget_cluster_option == "O" and wget_cluster_value == "-"
+        )
         if writes_to_stdout:
             return redirect_target
     for index, argument in enumerate(arguments):
@@ -468,17 +497,48 @@ def _download_target(command, arguments):
         if command == "curl" and argument.startswith("-o") and len(argument) > 2:
             target = argument[2:]
             return target if target != "-" else None
-        if command == "wget" and argument.startswith("-O") and len(argument) > 2:
-            target = argument[2:]
-            return target if target != "-" else None
         if command == "curl" and argument.startswith("-") and argument.endswith("o"):
             return arguments[index + 1] if index + 1 < len(arguments) else None
+    if command == "wget" and wget_cluster_option == "O":
+        return (
+            wget_cluster_value
+            if wget_cluster_value is not None and wget_cluster_value != "-"
+            else None
+        )
     if command == "curl" and any(argument == "-O" for argument in arguments):
         url = next(
             (argument for argument in arguments if argument.startswith(("http://", "https://"))),
             None,
         )
         return Path(url.split("?", 1)[0]).name if url else None
+    if command == "wget":
+        # -P/--directory-prefix (including short-option clusters) and
+        # --content-disposition can change the name, so inference skips them.
+        has_directory_prefix = any(
+            argument == "-P"
+            or argument == "--directory-prefix"
+            or argument.startswith("--directory-prefix=")
+            for argument in arguments
+        ) or wget_cluster_option == "P"
+        has_output_option = any(
+            argument == "-O"
+            or argument == "--output-document"
+            or argument.startswith("--output-document=")
+            for argument in arguments
+        ) or wget_cluster_option == "O"
+        if (
+            not redirect_target
+            and not has_directory_prefix
+            and not has_output_option
+            and "--content-disposition" not in arguments
+        ):
+            urls = [
+                argument
+                for argument in arguments
+                if argument.startswith(("http://", "https://"))
+            ]
+            if len(urls) == 1:
+                return Path(urlsplit(urls[0]).path).name
     if command == "curl":
         return redirect_target
     return None
