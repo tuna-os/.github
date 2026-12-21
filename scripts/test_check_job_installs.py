@@ -132,6 +132,21 @@ jobs:
         self.assertEqual(len(findings), 1)
         self.assertIn("demo", findings[0])
 
+    def test_shell_command_strings_are_scanned_for_unpinned_installs(self):
+        text = """\
+jobs:
+  build:
+    permissions:
+      packages: write
+    steps:
+      - run: bash -c 'pip install requests'
+      - run: sh -c 'npm install left-pad'
+"""
+        findings = self.scan_repository(text)
+        self.assertEqual(len(findings), 2)
+        self.assertTrue(any("requests" in finding for finding in findings))
+        self.assertTrue(any("npm install" in finding for finding in findings))
+
     def test_pinned_npx_package_option_is_clean(self):
         text = """\
 jobs:
@@ -301,6 +316,20 @@ jobs:
       - run: nix run github:NixOS/nixpkgs/0123456789abcdef0123456789abcdef01234567#hello
 """
         self.assertEqual(self.scan_repository(text), [])
+
+    def test_mutable_github_flake_reference_is_reported_but_commit_pin_is_clean(self):
+        text = """\
+jobs:
+  build:
+    permissions:
+      packages: write
+    steps:
+      - run: nix run github:NixOS/nixpkgs#hello
+      - run: nix run github:NixOS/nixpkgs/0123456789abcdef0123456789abcdef01234567#hello
+"""
+        findings = self.scan_repository(text)
+        self.assertEqual(len(findings), 1)
+        self.assertIn("downloaded", findings[0].lower())
 
     def test_goreleaser_action_with_mutable_version_is_reported(self):
         text = """\

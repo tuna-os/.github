@@ -77,6 +77,11 @@ def _tokens(text):
     """Tokenize shell text while retaining shell command boundaries."""
     nixpkgs_fragment = "nixpkgs__fragment__"
     text = text.replace("nixpkgs#", nixpkgs_fragment)
+    text = re.sub(
+        r"(github:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.+-]+)?)#",
+        r"\1__flake_fragment__",
+        text,
+    )
     lexer = shlex.shlex(text, posix=True, punctuation_chars=";&|\n")
     lexer.whitespace_split = True
     lexer.whitespace = " \t\r"
@@ -88,7 +93,11 @@ def _tokens(text):
         if token and all(character in punctuation for character in token):
             tokens.extend(token)
         else:
-            tokens.append(token.replace(nixpkgs_fragment, "nixpkgs#"))
+            tokens.append(
+                token.replace(nixpkgs_fragment, "nixpkgs#").replace(
+                    "__flake_fragment__", "#"
+                )
+            )
     return tokens
 
 
@@ -278,6 +287,32 @@ def _download_segments(tokens):
         yield current, None
 
 
+def _shell_command_streams(tokens):
+    """Yield shell command tokens, including bodies passed to shell `-c`."""
+    shells = {"ash", "bash", "dash", "ksh", "sh", "zsh"}
+    yield tokens
+    for segment, _ in _download_segments(tokens):
+        start = _command_start(segment)
+        if start >= len(segment) or segment[start] not in shells:
+            continue
+        arguments = segment[start + 1 :]
+        command_option = next(
+            (
+                index
+                for index, argument in enumerate(arguments)
+                if argument == "-c"
+                or (
+                    argument.startswith("-")
+                    and not argument.startswith("--")
+                    and "c" in argument[1:]
+                )
+            ),
+            None,
+        )
+        if command_option is not None and command_option + 1 < len(arguments):
+            yield from _shell_command_streams(_tokens(arguments[command_option + 1]))
+
+
 def _download_target(command, arguments):
     """Return an explicit or inferred destination for curl/wget downloads."""
     for index, argument in enumerate(arguments):
@@ -323,6 +358,21 @@ def _downloaded_file_is_verified(segments, download_index, execution_index, targ
     return False
 
 
+def _is_mutable_flake_reference(argument):
+    if argument.startswith("nixpkgs#"):
+        return True
+    if not argument.startswith("github:") or "#" not in argument:
+        return False
+    source = argument.partition("#")[0].split("?", 1)[0].removeprefix("github:")
+    components = source.split("/")
+    if len(components) < 2:
+        return False
+    revision = components[2] if len(components) > 2 else None
+    return revision is None or re.fullmatch(
+        r"[0-9a-f]{40}", revision, re.IGNORECASE
+    ) is None
+
+
 def _executes_downloaded_file(segments, download_index, target):
     interpreters = {
         "bash",
@@ -364,7 +414,9 @@ def _downloaded_code_is_executed(tokens):
             command == "nix"
             and arguments
             and arguments[0] == "run"
-            and any(argument.startswith("nixpkgs#") for argument in arguments[1:])
+            and any(
+                _is_mutable_flake_reference(argument) for argument in arguments[1:]
+            )
         ):
             return True
 
@@ -562,12 +614,15 @@ def scan_workflow_text(text, source):
     for line_number, shell_text in _run_blocks(text):
         normalized = re.sub(r"\\\s*\n", " ", shell_text)
         try:
-            tokens = _tokens(normalized)
+            token_streams = list(_shell_command_streams(_tokens(normalized)))
         except ValueError as error:
             findings.append(
                 f"{source}:{line_number}: could not parse shell command: {error}"
             )
             continue
+        tokens = token_streams[0]
+        for nested_tokens in token_streams[1:]:
+            tokens.extend(["\n", *nested_tokens])
         sensitive = _is_sensitive_job(line_number, job_contexts)
         if sensitive and _downloaded_code_is_executed(tokens):
             findings.append(
