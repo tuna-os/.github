@@ -479,6 +479,36 @@ def _download_target(command, arguments):
             None,
         )
         return Path(url.split("?", 1)[0]).name if url else None
+    if command == "wget":
+        # -P/--directory-prefix and --content-disposition can change the name,
+        # so those downloads remain undetected by this filename inference.
+        has_directory_prefix = any(
+            argument == "-P"
+            or (argument.startswith("-P") and len(argument) > 2)
+            or argument == "--directory-prefix"
+            or argument.startswith("--directory-prefix=")
+            for argument in arguments
+        )
+        has_output_option = any(
+            argument == "-O"
+            or (argument.startswith("-O") and len(argument) > 2)
+            or argument == "--output-document"
+            or argument.startswith("--output-document=")
+            for argument in arguments
+        )
+        if (
+            not redirect_target
+            and not has_directory_prefix
+            and not has_output_option
+            and "--content-disposition" not in arguments
+        ):
+            urls = [
+                argument
+                for argument in arguments
+                if argument.startswith(("http://", "https://"))
+            ]
+            if len(urls) == 1:
+                return Path(urls[0].split("?", 1)[0]).name
     if command == "curl":
         return redirect_target
     return None

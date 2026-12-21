@@ -537,6 +537,55 @@ jobs:
         self.assertEqual(len(findings), 1)
         self.assertIn("downloaded", findings[0].lower())
 
+    def test_wget_infers_downloaded_filename_across_steps(self):
+        text = """\
+jobs:
+  build:
+    permissions:
+      packages: write
+    steps:
+      - run: wget https://example.invalid/downloads/install.sh?version=1
+      - run: bash install.sh
+"""
+        findings = self.scan_repository(text)
+        self.assertEqual(len(findings), 1)
+        self.assertIn("downloaded", findings[0].lower())
+
+    def test_wget_does_not_infer_when_filename_can_change(self):
+        for download_command in (
+            "wget -P /tmp https://example.invalid/install.sh",
+            "wget --content-disposition https://example.invalid/install.sh",
+        ):
+            with self.subTest(download_command=download_command):
+                text = f"""\
+jobs:
+  build:
+    permissions:
+      packages: write
+    steps:
+      - run: {download_command}
+      - run: bash install.sh
+"""
+                self.assertEqual(self.scan_repository(text), [])
+
+    def test_wget_download_verification_still_exempts_execution(self):
+        for verification_command in (
+            'echo "$SHA256  install.sh" | sha256sum -c -',
+            "gpg --verify install.sh.sig install.sh",
+        ):
+            with self.subTest(verification_command=verification_command):
+                text = f"""\
+jobs:
+  build:
+    permissions:
+      packages: write
+    steps:
+      - run: wget https://example.invalid/install.sh
+      - run: {verification_command}
+      - run: bash install.sh
+"""
+                self.assertEqual(self.scan_repository(text), [])
+
     def test_attached_output_argument_reports_downloaded_code_across_steps(self):
         for download_command in (
             "curl -fsSL -o/tmp/install.sh https://example.invalid/install.sh",
