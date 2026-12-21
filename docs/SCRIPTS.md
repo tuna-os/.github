@@ -20,6 +20,7 @@ The established validation scripts below are dependency-free (written using Pyth
   - [6. `roadmap-index.py`](#6-roadmap-indexpy)
   - [7. `check-workflow-path-filters.py`](#7-check-workflow-path-filterspy)
   - [8. `check-closing-keywords.py`](#8-check-closing-keywordspy)
+  - [9. `check-job-installs.py`](#9-check-job-installspy)
 - [Synchronization with `project-starter`](#synchronization-with-project-starter)
 - [Authoring & Updating Policy Scripts](#authoring--updating-policy-scripts)
 
@@ -36,6 +37,7 @@ The established validation scripts below are dependency-free (written using Pyth
 | [`auto-qa-tuner.mjs`](#5-auto-qa-tunermjs) | Self-tunes QA gate threshold parameters based on workflow outcome observations | `scripts/` | None: run it by hand. `script-self-tests.yml` runs its tests |
 | [`roadmap-index.py`](#6-roadmap-indexpy) | Verifies and regenerates `ROADMAP-INDEX.md` inventory against live GitHub API data | `scripts/` | `roadmap-index-automation.yml` |
 | [`check-workflow-path-filters.py`](#7-check-workflow-path-filterspy) | Fails on a pull request `paths:` filter that has no listed reason | `scripts/` (synced to `project-starter/scripts/`) | `workflow-permissions-check.yml` (step `Check pull request path filters`). `script-self-tests.yml` runs its tests |
+| [`check-job-installs.py`](#9-check-job-installspy) | Reports unpinned PyPI/npm packages installed in workflow `run:` steps | `scripts/` | `actions-security.yml` (report-only). `script-self-tests.yml` runs its tests |
 | [`test-codecov-upload-check.py`](../scripts/test-codecov-upload-check.py) | Tests the reusable Codecov upload check in report-only and enforcing modes | `scripts/` | `script-self-tests.yml` runs it |
 | [`enrollment-report.py`](../organization/README.md) | Experimental read-only policy conformance report over local checkouts | `scripts/` | `enrollment-prototype-test.yml` (tests only) |
 
@@ -361,6 +363,38 @@ python3 scripts/test_check_closing_keywords.py
 - `0`: No line closes an issue it only resolves in part.
 - `1`: At least one line fails.
 - `2`: Usage error (an input file is missing or not valid).
+
+---
+
+### 9. `check-job-installs.py`
+
+#### Purpose & Policy Background
+Reports PyPI and npm packages installed by GitHub Actions `run:` steps without an exact version pin or hash. It scans `pip install`, `npm install` / `npm i`, and `npx` invocations; package ranges such as `>=4,<5` or `^1.2.0` are not exact pins. It does not inspect lockfiles or downloaded scripts.
+
+The check is report-only in this repository's `actions-security.yml` job. To use it in another repository, copy `scripts/check-job-installs.py` there and run it from an existing workflow:
+
+```bash
+python3 scripts/check-job-installs.py .github/workflows --report-only
+```
+
+To make the policy gating instead, omit `--report-only`. The checker uses only Python's standard library.
+
+#### CLI Usage & Examples
+```bash
+# Report without failing the workflow
+python3 scripts/check-job-installs.py .github/workflows --report-only
+
+# Fail on findings
+python3 scripts/check-job-installs.py .github/workflows
+
+# Run unit tests
+python3 scripts/test_check_job_installs.py
+```
+
+#### Exit Codes
+- `0`: No findings, or `--report-only` was provided.
+- `1`: Findings were detected in strict mode.
+- `2`: Usage error (the workflow directory does not exist).
 
 ---
 
