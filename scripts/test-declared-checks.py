@@ -282,6 +282,34 @@ class DeclaredChecksTests(unittest.TestCase):
             check = next(check for check in checks if check["id"] == "unreferenced-tests")
             self.assertEqual(check["findings"], ["tests/test_it.py"])
 
+    def test_unreferenced_tests_ignores_incidental_workflow_mentions(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            tests = root / "tests"
+            tests.mkdir()
+            (tests / "module.test.mjs").touch()
+            (tests / "smoke.test.mjs").touch()
+            (root / "Makefile").write_text(
+                "check:\n\tnode --test tests/smoke.test.mjs\n",
+                encoding="utf-8",
+            )
+            workflows = root / ".github/workflows"
+            workflows.mkdir(parents=True)
+            (workflows / "ci.yml").write_text(
+                "# This module handles requests.\n"
+                "jobs:\n"
+                "  test:\n"
+                "    steps:\n"
+                "      - run: node --test tests/smoke.test.mjs\n",
+                encoding="utf-8",
+            )
+
+            checks, errors = self.checks.discover_checks(root)
+
+            self.assertEqual(errors, [])
+            check = next(check for check in checks if check["id"] == "unreferenced-tests")
+            self.assertEqual(check["findings"], ["tests/module.test.mjs"])
+
     def test_unreferenced_tests_accepts_workflow_references(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -298,9 +326,13 @@ class DeclaredChecksTests(unittest.TestCase):
             workflows = root / ".github/workflows"
             workflows.mkdir(parents=True)
             (workflows / "tests.yml").write_text(
-                "run: python -m unittest tests.test_ci\n"
-                "  go test ./tests/other_test.go\n"
-                "  node tests/module.test.mjs\n",
+                "jobs:\n"
+                "  test:\n"
+                "    steps:\n"
+                "      - run: |\n"
+                "          python -m unittest tests.test_ci\n"
+                "          go test ./tests/other_test.go\n"
+                "          node tests/module.test.mjs\n",
                 encoding="utf-8",
             )
 

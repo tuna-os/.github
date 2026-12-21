@@ -109,11 +109,62 @@ jobs:
                   names.add(path.name[:-len(".test.mjs")])
               return {name for name in names if name}
 
-          def references_test_module(text, names):
-              return any(
-                  re.search(rf"(?<!\w){re.escape(name)}(?!\w)", text)
-                  for name in names
+          def command_lines(text, workflows=False):
+              lines = []
+              in_run_block = False
+              run_indent = 0
+              for line in text.splitlines():
+                  if workflows:
+                      indent = len(line) - len(line.lstrip())
+                      if in_run_block:
+                          if line.strip() and indent <= run_indent:
+                              in_run_block = False
+                          else:
+                              lines.append(line)
+                              continue
+                      match = re.match(r"^(\s*)(?:-\s*)?run\s*:\s*(.*)$", line)
+                      if not match:
+                          continue
+                      value = match.group(2).strip()
+                      if value in {"|", "|-", "|+", ">", ">-", ">+"}:
+                          in_run_block = True
+                          run_indent = len(match.group(1))
+                      elif value:
+                          lines.append(value)
+                  elif line.strip():
+                      lines.append(line)
+              return [
+                  line
+                  for line in lines
+                  if line.strip() and not line.lstrip().startswith("#")
+              ]
+
+          def references_test_module(text, path, workflows=False):
+              names = test_module_names(path)
+              test_command = re.compile(
+                  r"(?:^|[;&|]\s*)\s*@?(?:[A-Za-z_]\w*=\S+\s+)*(?:"
+                  r"python(?:\d+(?:\.\d+)*)?\s+-m\s+(?:unittest|pytest)|"
+                  r"pytest|go\s+test|node\s+--test|npm\s+(?:run\s+)?test)\b"
               )
+              script_command = re.compile(
+                  r"(?:^|[;&|]\s*)\s*@?(?:[A-Za-z_]\w*=\S+\s+)*"
+                  r"(?:node|python(?:\d+(?:\.\d+)*)?|bun)\s+"
+              )
+              filename = re.compile(
+                  rf"(?<![\w.-]){re.escape(path.name)}(?![\w.-])"
+              )
+              for line in command_lines(text, workflows):
+                  is_test_command = test_command.search(line)
+                  if filename.search(line) and (
+                      is_test_command or script_command.search(line)
+                  ):
+                      return True
+                  if is_test_command and any(
+                      re.search(rf"(?<!\w){re.escape(name)}(?!\w)", line)
+                      for name in names
+                  ):
+                      return True
+              return False
 
           def discover_checks(root, baseline=None):
               checks = []
@@ -250,7 +301,7 @@ jobs:
               ]
               recipe_text = "\n".join(recipe_blocks)
               if any(
-                  references_test_module(recipe_text, test_module_names(path))
+                  references_test_module(recipe_text, path)
                   for path in test_files
               ):
                   workflow_text = []
@@ -265,7 +316,6 @@ jobs:
                               workflow_text.append(path.read_text(encoding="utf-8"))
                           except (OSError, UnicodeError) as error:
                               errors.append(f"could not inspect {path}: {error}")
-                  references = recipe_text + "\n" + "\n".join(workflow_text)
                   allowed = baseline.get("allow", {})
                   findings = []
                   for path in test_files:
@@ -275,7 +325,10 @@ jobs:
                           for pattern in allowed
                       )
                       is_referenced = references_test_module(
-                          references, test_module_names(path)
+                          recipe_text, path
+                      ) or any(
+                          references_test_module(workflow, path, workflows=True)
+                          for workflow in workflow_text
                       )
                       if not is_allowed and not is_referenced:
                           findings.append(relative)
