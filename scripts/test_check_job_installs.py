@@ -344,6 +344,38 @@ jobs:
 """
         self.assertEqual(self.scan_repository(text), [])
 
+    def test_download_verification_of_unrelated_file_does_not_suppress_finding(self):
+        text = """\
+jobs:
+  build:
+    permissions:
+      packages: write
+    steps:
+      - run: |
+          curl -fsSLo /tmp/tool.py https://example.invalid/tool.py
+          sha256sum -c /tmp/other.sha256
+          python3 /tmp/tool.py
+"""
+        findings = self.scan_repository(text)
+        self.assertEqual(len(findings), 1)
+        self.assertIn("downloaded", findings[0].lower())
+
+    def test_download_verification_after_execution_does_not_suppress_finding(self):
+        text = """\
+jobs:
+  build:
+    permissions:
+      packages: write
+    steps:
+      - run: |
+          curl -fsSLo /tmp/tool.py https://example.invalid/tool.py
+          python3 /tmp/tool.py
+          echo "$SHA256  /tmp/tool.py" | sha256sum -c -
+"""
+        findings = self.scan_repository(text)
+        self.assertEqual(len(findings), 1)
+        self.assertIn("downloaded", findings[0].lower())
+
 
 class TestMain(unittest.TestCase):
     def test_report_only_prints_findings_but_exits_successfully(self):

@@ -298,15 +298,27 @@ def _download_target(command, arguments):
     return None
 
 
-def _downloaded_file_is_verified(segments, target, tokens):
-    if target not in " ".join(tokens):
-        return False
+def _downloaded_file_is_verified(segments, download_index, execution_index, target):
     verifiers = {"sha256sum", "sha384sum", "sha512sum", "shasum", "gpg"}
-    for segment, _ in segments:
+    normalized_target = target.removeprefix("./")
+    for index in range(download_index + 1, execution_index):
+        segment, _ = segments[index]
         start = _command_start(segment)
         if start >= len(segment) or segment[start] not in verifiers:
             continue
-        if "-c" in segment[start + 1 :] or "--verify" in segment[start + 1 :]:
+        if not any(
+            option in {"-c", "--check", "--verify"}
+            for option in segment[start + 1 :]
+        ):
+            continue
+        path_tokens = list(segment)
+        if index > 0 and segments[index - 1][1] == "|":
+            path_tokens.extend(segments[index - 1][0])
+        if any(
+            token.removeprefix("./") == normalized_target
+            for item in path_tokens
+            for token in item.split()
+        ):
             return True
     return False
 
@@ -325,17 +337,18 @@ def _executes_downloaded_file(segments, download_index, target):
         "sh",
         "zsh",
     }
-    for segment, _ in segments[download_index + 1 :]:
+    remaining = segments[download_index + 1 :]
+    for index, (segment, _) in enumerate(remaining, download_index + 1):
         start = _command_start(segment)
         if start >= len(segment):
             continue
         command = segment[start]
         arguments = segment[start + 1 :]
         if command in interpreters and target in arguments:
-            return True
+            return index
         if command == target or command == f"./{target.removeprefix('./')}":
-            return True
-    return False
+            return index
+    return None
 
 
 def _downloaded_code_is_executed(tokens):
@@ -378,8 +391,11 @@ def _downloaded_code_is_executed(tokens):
 
         if command in {"curl", "wget"}:
             target = _download_target(command, arguments)
-            if target and _executes_downloaded_file(segments, index, target):
-                if not _downloaded_file_is_verified(segments, target, tokens):
+            if target:
+                execution_index = _executes_downloaded_file(segments, index, target)
+                if execution_index is not None and not _downloaded_file_is_verified(
+                    segments, index, execution_index, target
+                ):
                     return True
     return False
 
