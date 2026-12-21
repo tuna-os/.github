@@ -94,6 +94,26 @@ class TestCheckDirectory(unittest.TestCase):
         self.assertEqual(len(violations), 1)
         self.assertIn("registry.example/stage:latest", violations[0])
 
+    def test_accepts_scratch_base(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "Containerfile").write_text("FROM scratch\n")
+            self.assertEqual(check.check_directory(root), [])
+
+    def test_ignores_local_copy_from_stages_but_checks_external_images(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "Containerfile").write_text(
+                f"FROM registry.example/build@{DIGEST} AS build\n"
+                "FROM scratch AS final\n"
+                "COPY --from=build /out /out\n"
+                "COPY --from=0 /other /other\n"
+                "COPY --from=registry.example/tools:latest /tool /tool\n"
+            )
+            violations = check.check_directory(root)
+        self.assertEqual(len(violations), 1)
+        self.assertIn("registry.example/tools:latest", violations[0])
+
     def test_checks_image_assignments_with_variable_tags(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

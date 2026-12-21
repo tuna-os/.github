@@ -58,6 +58,8 @@ def _is_image_reference_line(line: str, path: Path) -> bool:
 
 def _check_file(path: Path, root: Path) -> list[str]:
     violations = []
+    stage_aliases = set()
+    stage_count = 0
     try:
         relative_path = path.relative_to(root).as_posix()
     except ValueError:
@@ -68,18 +70,49 @@ def _check_file(path: Path, root: Path) -> list[str]:
             continue
         reference_line = line
         allow_unqualified_command = False
+        is_from = False
+        stage_alias = None
         if path.name.startswith("Containerfile"):
             from_match = re.match(r"^\s*FROM\b", line, re.IGNORECASE)
             copy_match = re.search(r"--from=", line, re.IGNORECASE)
             if from_match:
+                is_from = True
                 reference_line = line[from_match.end() :].lstrip()
                 platform_match = re.match(
                     r"--platform=\S+\s+", reference_line, re.IGNORECASE
                 )
                 if platform_match:
                     reference_line = reference_line[platform_match.end() :]
+                image_match = IMAGE_REFERENCE_RE.match(reference_line)
+                if image_match:
+                    image_name = image_match.group("name")
+                    alias_match = re.search(
+                        r"\s+AS\s+([A-Za-z0-9_.-]+)(?:\s|$)",
+                        reference_line[image_match.end() :],
+                        re.IGNORECASE,
+                    )
+                    if alias_match:
+                        stage_alias = alias_match.group(1).lower()
+                    if (
+                        image_name.lower() == "scratch"
+                        and image_match.group("registry") is None
+                        and image_match.group("tag") is None
+                        and image_match.group("digest") is None
+                    ):
+                        reference_line = ""
             elif copy_match:
                 reference_line = line[copy_match.end() :]
+                source_match = re.match(r"\s*([^\s]+)", reference_line)
+                if source_match:
+                    source = source_match.group(1).strip("'\"")
+                    is_local_stage = (
+                        source.lower() in stage_aliases
+                        or (source.isdecimal() and int(source) < stage_count)
+                    )
+                    if is_local_stage:
+                        reference_line = ""
+                if reference_line:
+                    reference_line = reference_line.lstrip()
         else:
             command_match = CONTAINER_COMMAND_RE.search(line)
             if command_match:
@@ -139,6 +172,10 @@ def _check_file(path: Path, root: Path) -> list[str]:
             violations.append(
                 f"{relative_path}:{line_number}: registry image `{reference}` {reason}"
             )
+        if is_from:
+            if stage_alias is not None:
+                stage_aliases.add(stage_alias)
+            stage_count += 1
     return violations
 
 
