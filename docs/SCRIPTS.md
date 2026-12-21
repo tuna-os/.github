@@ -184,7 +184,7 @@ python3 scripts/test_check_workflow_action_pins.py
 Requires registry image references to pin an immutable `@sha256:<64 hex>` digest. It scans workflow files under `.github/workflows/`, the root `Justfile`, `just/*.just`, and root `Containerfile*` files. Pass `--extra PATH` for repository-specific files such as a JSON image manifest. References under `ghcr.io/tuna-os/` are exempt.
 
 The script is a dependency-free text scanner rather than a YAML or shell parser. It recognizes image/container fields, image-variable assignments, common container CLI commands, and `FROM` / `COPY --from` Containerfile instructions.
-For container CLI commands, options before the image (and separate values for recognized value-taking options) are skipped.
+Each container CLI invocation is checked separately, with shell separators delimiting commands; options before the image (and separate values for recognized value-taking options) are skipped.
 
 #### CLI Usage & Examples
 ```bash

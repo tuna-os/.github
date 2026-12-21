@@ -37,22 +37,45 @@ IMAGE_ASSIGNMENT_RE = re.compile(
     re.IGNORECASE,
 )
 CONTAINER_COMMAND_RE = re.compile(r"\b(?:docker|podman|buildah|skopeo)\s+", re.IGNORECASE)
+SHELL_SEPARATOR_RE = re.compile(r"&&|\|\||[;|]")
 CONTAINERFILE_COMMAND_RE = re.compile(r"^\s*(?:FROM\b|COPY\b.*--from=)", re.IGNORECASE)
 DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$", re.IGNORECASE)
 CONTAINER_OPTIONS_WITH_VALUES = {
+    "-h",
+    "-m",
     "-e",
+    "--add-host",
+    "--cap-add",
+    "--cap-drop",
+    "--cidfile",
+    "--cpus",
+    "--device",
+    "--dns",
     "--env",
     "--env-file",
+    "--hostname",
+    "--ipc",
+    "--label-file",
     "-l",
     "--label",
+    "--log-driver",
+    "--memory",
     "--mount",
     "--name",
     "--network",
     "--platform",
+    "--pid",
     "-p",
     "--publish",
+    "--pull",
+    "--restart",
+    "--security-opt",
+    "--shm-size",
+    "--tmpfs",
+    "--ulimit",
     "-u",
     "--user",
+    "--userns",
     "-v",
     "--volume",
     "-w",
@@ -147,75 +170,107 @@ def _check_file(path: Path, root: Path) -> list[str]:
                         reference_line = ""
                 if reference_line:
                     reference_line = reference_line.lstrip()
+            reference_candidates = [(reference_line, allow_unqualified_command)]
         else:
-            command_match = CONTAINER_COMMAND_RE.search(line)
-            if command_match:
-                reference_line = line[command_match.end() :]
-                verb_match = re.match(r"\s*\S+", reference_line)
-                if verb_match:
-                    verb = verb_match.group().strip().lower()
-                    reference_line = reference_line[verb_match.end() :]
-                    if verb in {"create", "from", "pull", "run"}:
-                        image = _first_container_cli_image(reference_line)
-                        reference_line = image or ""
-                        allow_unqualified_command = image is not None
-                    if verb in {"buildx", "compose", "container", "image", "manifest"}:
-                        subcommand_match = re.match(r"\s*\S+", reference_line)
-                        if subcommand_match:
-                            subcommand = subcommand_match.group().strip().lower()
-                            reference_line = reference_line[subcommand_match.end() :]
-                            if (
-                                verb == "compose" and subcommand == "run"
-                            ) or (
-                                verb in {"container", "image"}
-                                and subcommand in {"create", "from", "pull", "run"}
-                            ):
-                                image = _first_container_cli_image(reference_line)
-                                reference_line = image or ""
-                                allow_unqualified_command = image is not None
-        for index, match in enumerate(IMAGE_REFERENCE_RE.finditer(reference_line)):
-            if path.name.startswith("Containerfile") and index > 0:
-                break
-            prefix = reference_line[: match.start()]
-            if not (
-                IMAGE_FIELD_RE.search(prefix)
-                or IMAGE_ASSIGNMENT_RE.search(prefix)
-                or CONTAINER_COMMAND_RE.search(line)
-                or (
-                    path.name.startswith("Containerfile")
-                    and CONTAINERFILE_COMMAND_RE.match(line)
-                )
-            ):
-                continue
-            registry = match.group("registry")
-            if (
-                registry is None
-                and not IMAGE_FIELD_RE.search(prefix)
-                and not IMAGE_ASSIGNMENT_RE.search(prefix)
-                and not (
-                    path.name.startswith("Containerfile")
-                    and CONTAINERFILE_COMMAND_RE.match(line)
-                )
-                and not allow_unqualified_command
-            ):
-                continue
-            name = match.group("name")
-            reference = f"{registry.lower()}/{name}" if registry else name
-            if match.group("tag"):
-                reference += f":{match.group('tag')}"
-            if reference.startswith("ghcr.io/tuna-os/"):
-                continue
+            command_matches = list(CONTAINER_COMMAND_RE.finditer(line))
+            if command_matches:
+                reference_candidates = []
+                for index, command_match in enumerate(command_matches):
+                    segment_start = command_match.end()
+                    segment_end = (
+                        command_matches[index + 1].start()
+                        if index + 1 < len(command_matches)
+                        else len(line)
+                    )
+                    separator_match = SHELL_SEPARATOR_RE.search(
+                        line, segment_start, segment_end
+                    )
+                    if separator_match:
+                        segment_end = separator_match.start()
 
-            digest = match.group("digest")
-            if digest and DIGEST_RE.fullmatch(digest):
-                continue
-            if digest:
-                reason = f"has invalid digest `@{digest}`"
+                    reference_line = line[segment_start:segment_end]
+                    allow_unqualified_command = False
+                    verb_match = re.match(r"\s*\S+", reference_line)
+                    if verb_match:
+                        verb = verb_match.group().strip().lower()
+                        reference_line = reference_line[verb_match.end() :]
+                        if verb in {"create", "from", "pull", "run"}:
+                            image = _first_container_cli_image(reference_line)
+                            reference_line = image or ""
+                            allow_unqualified_command = image is not None
+                        if verb in {
+                            "buildx",
+                            "compose",
+                            "container",
+                            "image",
+                            "manifest",
+                        }:
+                            subcommand_match = re.match(r"\s*\S+", reference_line)
+                            if subcommand_match:
+                                subcommand = subcommand_match.group().strip().lower()
+                                reference_line = reference_line[
+                                    subcommand_match.end() :
+                                ]
+                                if (
+                                    verb == "compose" and subcommand == "run"
+                                ) or (
+                                    verb in {"container", "image"}
+                                    and subcommand in {"create", "from", "pull", "run"}
+                                ):
+                                    image = _first_container_cli_image(reference_line)
+                                    reference_line = image or ""
+                                    allow_unqualified_command = image is not None
+                    reference_candidates.append(
+                        (reference_line, allow_unqualified_command)
+                    )
             else:
-                reason = "has no `@sha256:<64 hex>` digest"
-            violations.append(
-                f"{relative_path}:{line_number}: registry image `{reference}` {reason}"
-            )
+                reference_candidates = [(reference_line, allow_unqualified_command)]
+
+        for reference_line, allow_unqualified_command in reference_candidates:
+            for index, match in enumerate(IMAGE_REFERENCE_RE.finditer(reference_line)):
+                if path.name.startswith("Containerfile") and index > 0:
+                    break
+                prefix = reference_line[: match.start()]
+                if not (
+                    IMAGE_FIELD_RE.search(prefix)
+                    or IMAGE_ASSIGNMENT_RE.search(prefix)
+                    or CONTAINER_COMMAND_RE.search(line)
+                    or (
+                        path.name.startswith("Containerfile")
+                        and CONTAINERFILE_COMMAND_RE.match(line)
+                    )
+                ):
+                    continue
+                registry = match.group("registry")
+                if (
+                    registry is None
+                    and not IMAGE_FIELD_RE.search(prefix)
+                    and not IMAGE_ASSIGNMENT_RE.search(prefix)
+                    and not (
+                        path.name.startswith("Containerfile")
+                        and CONTAINERFILE_COMMAND_RE.match(line)
+                    )
+                    and not allow_unqualified_command
+                ):
+                    continue
+                name = match.group("name")
+                reference = f"{registry.lower()}/{name}" if registry else name
+                if match.group("tag"):
+                    reference += f":{match.group('tag')}"
+                if reference.startswith("ghcr.io/tuna-os/"):
+                    continue
+
+                digest = match.group("digest")
+                if digest and DIGEST_RE.fullmatch(digest):
+                    continue
+                if digest:
+                    reason = f"has invalid digest `@{digest}`"
+                else:
+                    reason = "has no `@sha256:<64 hex>` digest"
+                violations.append(
+                    f"{relative_path}:{line_number}: registry image "
+                    f"`{reference}` {reason}"
+                )
         if is_from:
             if stage_alias is not None:
                 stage_aliases.add(stage_alias)

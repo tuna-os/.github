@@ -105,6 +105,42 @@ class TestCheckDirectory(unittest.TestCase):
             )
             self.assertEqual(check.check_directory(root), [])
 
+    def test_checks_each_container_command_in_a_chained_line(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "Justfile").write_text(
+                f"run:\n  docker run alpine@{DIGEST} && docker run alpine:latest\n"
+            )
+
+            violations = check.check_directory(root)
+
+        self.assertEqual(len(violations), 1)
+        self.assertIn("alpine:latest", violations[0])
+
+    def test_skips_value_for_pull_option(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "Justfile").write_text(
+                f"run:\n  docker run --pull always alpine@{DIGEST}\n"
+            )
+
+            violations = check.check_directory(root)
+
+        self.assertEqual(violations, [])
+
+    def test_skips_inline_pull_option_value(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "Justfile").write_text(
+                "run:\n  docker run --pull=always alpine:latest\n"
+            )
+
+            violations = check.check_directory(root)
+
+        self.assertEqual(len(violations), 1)
+        self.assertIn("alpine:latest", violations[0])
+        self.assertNotIn("always", violations[0])
+
     def test_checks_images_after_nested_container_cli_commands(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -162,7 +198,14 @@ class TestCheckDirectory(unittest.TestCase):
                 "-w /tmp --workdir /app -u 1000 --user app "
                 "--mount type=bind,source=.,target=/src --platform linux/amd64 "
                 "--entrypoint sh --env-file .env -l foo=bar --label baz=qux "
-                "--network=bridge --name=equal alpine:latest\n"
+                "--network=bridge --name=equal --pull always --hostname node "
+                "-h short-name --cidfile cid --log-driver json-file "
+                "--restart unless-stopped --memory 1g -m 512m --cpus 2 "
+                "--device /dev/null --add-host host:127.0.0.1 "
+                "--cap-add NET_ADMIN --cap-drop MKNOD --security-opt label=disable "
+                "--tmpfs /tmp --ulimit nofile=1024:2048 --userns host "
+                "--ipc host --pid host --shm-size 1g --dns 8.8.8.8 "
+                "--label-file labels alpine:latest\n"
             )
 
             violations = check.check_directory(root)
