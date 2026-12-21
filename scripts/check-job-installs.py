@@ -127,7 +127,7 @@ def _tokens(text):
         r"\1__flake_fragment__",
         text,
     )
-    lexer = shlex.shlex(text, posix=True, punctuation_chars=";&|\n")
+    lexer = shlex.shlex(text, posix=True, punctuation_chars=";&|\n>")
     lexer.whitespace_split = True
     lexer.whitespace = " \t\r"
     lexer.commenters = "#"
@@ -417,25 +417,47 @@ def _shell_command_streams(tokens):
 
 def _download_target(command, arguments):
     """Return an explicit or inferred destination for curl/wget downloads."""
+    redirect_target = None
     for index, argument in enumerate(arguments):
         if argument in {">", ">>"}:
             if index > 0 and arguments[index - 1] == "2":
                 continue
-            return arguments[index + 1] if index + 1 < len(arguments) else None
+            redirect_target = (
+                arguments[index + 1] if index + 1 < len(arguments) else None
+            )
+    if command == "wget" and redirect_target:
+        writes_to_stdout = any(
+            (
+                argument == "-O"
+                and index + 1 < len(arguments)
+                and arguments[index + 1] == "-"
+            )
+            or argument == "--output-document=-"
+            for index, argument in enumerate(arguments)
+        )
+        if writes_to_stdout:
+            return redirect_target
+    for index, argument in enumerate(arguments):
         if command == "curl" and argument in {"-o", "--output"}:
             return arguments[index + 1] if index + 1 < len(arguments) else None
         if command == "wget" and argument in {"-O", "--output-document"}:
-            return arguments[index + 1] if index + 1 < len(arguments) else None
-        if argument.startswith("--output=") or argument.startswith("--output-document="):
+            target = arguments[index + 1] if index + 1 < len(arguments) else None
+            return target if target != "-" else None
+        if command == "curl" and argument.startswith("--output="):
             return argument.partition("=")[2]
+        if command == "wget" and argument.startswith("--output-document="):
+            target = argument.partition("=")[2]
+            return target if target != "-" else None
         if command == "curl" and argument.startswith("-") and argument.endswith("o"):
             return arguments[index + 1] if index + 1 < len(arguments) else None
-    if any(argument == "-O" for argument in arguments):
+    if command == "curl" and any(argument == "-O" for argument in arguments):
         url = next(
             (argument for argument in arguments if argument.startswith(("http://", "https://"))),
             None,
         )
         return Path(url.split("?", 1)[0]).name if url else None
+    if command == "curl":
+        return redirect_target
     return None
 
 
