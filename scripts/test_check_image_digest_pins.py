@@ -281,6 +281,34 @@ class TestCheckDirectory(unittest.TestCase):
         self.assertEqual(len(violations), 1)
         self.assertIn("build.yml:4", violations[0])
 
+    def test_checks_docker_container_action_images(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            workflows = root / ".github/workflows"
+            workflows.mkdir(parents=True)
+            (workflows / "build.yml").write_text(
+                "jobs:\n  build:\n    steps:\n"
+                "      - uses: docker://alpine:latest\n"
+                f"      - uses: docker://alpine@{DIGEST}\n"
+            )
+
+            violations = check.check_directory(root)
+
+        self.assertEqual(len(violations), 1)
+        self.assertIn("alpine:latest", violations[0])
+
+    def test_skips_from_references_to_earlier_build_stages(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "Containerfile").write_text(
+                f"FROM registry.example/build@{DIGEST} AS builder\n"
+                "FROM builder AS final\n"
+            )
+
+            violations = check.check_directory(root)
+
+        self.assertEqual(violations, [])
+
     def test_rejects_malformed_digest(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

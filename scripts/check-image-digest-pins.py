@@ -36,6 +36,10 @@ IMAGE_ASSIGNMENT_RE = re.compile(
     r"""(?:^|[\s,{])["']?(?:[A-Za-z_][A-Za-z0-9_-]*_)?IMAGE["']?\s*(?::=|=|:)\s*["']?$""",
     re.IGNORECASE,
 )
+DOCKER_ACTION_REFERENCE_RE = re.compile(
+    r"""(?:^|[\s,{])["']?uses["']?\s*:\s*["']?docker://""",
+    re.IGNORECASE,
+)
 CONTAINER_COMMAND_RE = re.compile(r"\b(?:docker|podman|buildah|skopeo)\s+", re.IGNORECASE)
 SHELL_SEPARATOR_RE = re.compile(r"&&|\|\||[;|]")
 CONTAINERFILE_COMMAND_RE = re.compile(r"^\s*(?:FROM\b|COPY\b.*--from=)", re.IGNORECASE)
@@ -108,6 +112,7 @@ def _is_image_reference_line(line: str, path: Path) -> bool:
             IMAGE_FIELD_RE.search(prefix)
             or IMAGE_ASSIGNMENT_RE.search(prefix)
             or CONTAINER_COMMAND_RE.search(prefix)
+            or DOCKER_ACTION_REFERENCE_RE.search(prefix)
         ):
             return True
     return False
@@ -170,7 +175,13 @@ def _check_file(path: Path, root: Path) -> list[str]:
                     )
                     if alias_match:
                         stage_alias = alias_match.group(1).lower()
-                    if (
+                    is_local_stage = (
+                        image_match.group("registry") is None
+                        and image_match.group("tag") is None
+                        and image_match.group("digest") is None
+                        and image_name.lower() in stage_aliases
+                    )
+                    if is_local_stage or (
                         image_name.lower() == "scratch"
                         and image_match.group("registry") is None
                         and image_match.group("tag") is None
@@ -255,6 +266,7 @@ def _check_file(path: Path, root: Path) -> list[str]:
                     IMAGE_FIELD_RE.search(prefix)
                     or IMAGE_ASSIGNMENT_RE.search(prefix)
                     or CONTAINER_COMMAND_RE.search(line)
+                    or DOCKER_ACTION_REFERENCE_RE.search(prefix)
                     or (
                         path.name.startswith("Containerfile")
                         and CONTAINERFILE_COMMAND_RE.match(line)
@@ -266,6 +278,7 @@ def _check_file(path: Path, root: Path) -> list[str]:
                     registry is None
                     and not IMAGE_FIELD_RE.search(prefix)
                     and not IMAGE_ASSIGNMENT_RE.search(prefix)
+                    and not DOCKER_ACTION_REFERENCE_RE.search(prefix)
                     and not (
                         path.name.startswith("Containerfile")
                         and CONTAINERFILE_COMMAND_RE.match(line)
