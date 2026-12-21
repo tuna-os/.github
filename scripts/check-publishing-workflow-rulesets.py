@@ -193,10 +193,11 @@ def check_workflow(
     text: str,
     api_call: Callable[[str], Any],
 ) -> list[str]:
+    refs = workflow_refs(text)
     if not has_write_permission(text):
-        return []
+        refs = [ref for ref in refs if ref.kind == "tag"]
     findings: list[str] = []
-    for ref in workflow_refs(text):
+    for ref in refs:
         findings.extend(check_ref(repository, workflow, ref, api_call))
     return findings
 

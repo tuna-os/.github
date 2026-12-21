@@ -26,7 +26,7 @@ class TestWorkflowReferences(unittest.TestCase):
         self.assertEqual([(ref.ref, ref.line, ref.kind) for ref in refs],
                          [("refs/heads/stable", 10, "branch")])
 
-    def test_tag_reference_requires_write_scope(self):
+    def test_tag_reference_is_checked_without_write_scope(self):
         tags = (FIXTURES / "tags.yml").read_text(encoding="utf-8")
         readonly = (FIXTURES / "read-only.yml").read_text(encoding="utf-8")
         self.assertEqual(
@@ -35,14 +35,21 @@ class TestWorkflowReferences(unittest.TestCase):
         )
         self.assertEqual(check.workflow_refs(readonly), check.workflow_refs(tags))
         api_calls = []
-        self.assertEqual(
-            check.check_workflow(
-                "tuna-os/repo", "read-only.yml", readonly,
-                lambda endpoint: api_calls.append(endpoint) or [],
-            ),
-            [],
+        findings = check.check_workflow(
+            "tuna-os/repo", "read-only.yml", readonly,
+            lambda endpoint: api_calls.append(endpoint) or [],
         )
-        self.assertEqual(api_calls, [])
+        self.assertEqual(
+            findings,
+            [
+                "tuna-os/repo .github/workflows/read-only.yml:5: "
+                "refs/tags/v* has no covering ruleset"
+            ],
+        )
+        self.assertEqual(
+            api_calls,
+            ["repos/tuna-os/repo/rulesets?includes_parents=true&targets=tag"],
+        )
 
     def test_job_level_write_permission_is_detected(self):
         text = (FIXTURES / "branch.yml").read_text(encoding="utf-8")
