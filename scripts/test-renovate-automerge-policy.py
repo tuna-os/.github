@@ -174,6 +174,26 @@ def main() -> int:
                 "  - custom-regex image digest updates must set minimumReleaseAge to null"
             )
 
+    go_line_rule = {
+        "description": "Keep the go line of go.mod on the current patch release. setup-go installs exactly this version for release builds.",
+        "matchManagers": ["gomod"],
+        "matchDepNames": ["go"],
+        "matchDepTypes": ["golang"],
+        "rangeStrategy": "bump",
+    }
+    if go_line_rule not in preset.get("packageRules", []):
+        failures.append("  - default.json has no package rule to bump the go.mod go line to the current patch release")
+
+    maintenance = preset.get("lockFileMaintenance", {})
+    if (
+        maintenance.get("enabled") is not True
+        or maintenance.get("schedule") != ["before 5am on monday"]
+        or maintenance.get("automerge") is not True
+    ):
+        failures.append(
+            "  - default.json must enable weekly Monday lock-file maintenance with automerge"
+        )
+
     # Minor and patch updates merge themselves, so the preset must hold a new
     # registry release back before Renovate raises it. Only a rule that
     # matches on the datasource alone counts: a rule with one more matcher

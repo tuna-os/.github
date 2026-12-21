@@ -97,13 +97,31 @@ def in_flight(fleet: dict) -> set[str]:
     still possible, which is why the caller re-checks for an open PR on
     GitHub before starting work.
     """
+    if not isinstance(fleet, dict):
+        return set()
+
     keys = set()
-    for c in fleet.get("clankers") or []:
+    clankers = fleet.get("clankers")
+    for c in clankers if isinstance(clankers, list) else []:
+        if not isinstance(c, dict):
+            continue
         task = c.get("current_task")
-        if task and task.get("repo") and task.get("number") is not None:
+        if (
+            isinstance(task, dict)
+            and isinstance(task.get("repo"), str)
+            and task["repo"]
+            and task.get("number") is not None
+        ):
             keys.add(issue_key(task["repo"], task["number"]))
-    for w in fleet.get("work") or []:
-        if w.get("repo") and w.get("number") is not None:
+
+    work = fleet.get("work")
+    for w in work if isinstance(work, list) else []:
+        if (
+            isinstance(w, dict)
+            and isinstance(w.get("repo"), str)
+            and w["repo"]
+            and w.get("number") is not None
+        ):
             keys.add(issue_key(w["repo"], w["number"]))
     return keys
 
@@ -114,12 +132,23 @@ def ready_set(triage: dict) -> set[str]:
     Anything at `implementing` or `reviewing` already has an agent or an open
     PR behind it.
     """
+    if not isinstance(triage, dict):
+        return set()
+
     keys = set()
-    for g in triage.get("groups") or []:
-        if g.get("level") != "ready":
+    groups = triage.get("groups")
+    for g in groups if isinstance(groups, list) else []:
+        if not isinstance(g, dict) or g.get("level") != "ready":
             continue
-        for i in g.get("issues") or []:
-            keys.add(issue_key(i["repo"], i["number"]))
+        issues = g.get("issues")
+        for i in issues if isinstance(issues, list) else []:
+            if (
+                isinstance(i, dict)
+                and isinstance(i.get("repo"), str)
+                and i["repo"]
+                and i.get("number") is not None
+            ):
+                keys.add(issue_key(i["repo"], i["number"]))
     return keys
 
 
