@@ -113,6 +113,25 @@ def _is_image_reference_line(line: str, path: Path) -> bool:
     return False
 
 
+def _logical_lines(text: str) -> list[tuple[int, str]]:
+    """Join backslash-continued physical lines, retaining their starting line."""
+    logical_lines = []
+    current_lines = []
+    start_line = 1
+    for line_number, line in enumerate(text.splitlines(), 1):
+        if not current_lines:
+            start_line = line_number
+        if line.endswith("\\"):
+            current_lines.append(line[:-1])
+            continue
+        current_lines.append(line)
+        logical_lines.append((start_line, " ".join(current_lines)))
+        current_lines = []
+    if current_lines:
+        logical_lines.append((start_line, " ".join(current_lines)))
+    return logical_lines
+
+
 def _check_file(path: Path, root: Path) -> list[str]:
     violations = []
     stage_aliases = set()
@@ -122,7 +141,8 @@ def _check_file(path: Path, root: Path) -> list[str]:
     except ValueError:
         relative_path = str(path)
 
-    for line_number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+    content = path.read_text(encoding="utf-8")
+    for line_number, line in _logical_lines(content):
         if line.lstrip().startswith("#") or not _is_image_reference_line(line, path):
             continue
         reference_line = line

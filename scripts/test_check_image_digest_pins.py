@@ -117,6 +117,20 @@ class TestCheckDirectory(unittest.TestCase):
         self.assertEqual(len(violations), 1)
         self.assertIn("alpine:latest", violations[0])
 
+    def test_checks_backslash_continued_container_commands(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "Justfile").write_text(
+                "run:\n  docker run \\\n"
+                "    quay.io/acme/base:latest\n"
+            )
+
+            violations = check.check_directory(root)
+
+        self.assertEqual(len(violations), 1)
+        self.assertIn("Justfile:2", violations[0])
+        self.assertIn("quay.io/acme/base:latest", violations[0])
+
     def test_skips_value_for_pull_option(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
