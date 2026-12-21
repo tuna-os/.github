@@ -17,7 +17,7 @@
         "**/shared/ci/frontends.json"
       ],
       "matchStrings": [
-        "(?:^|[\\s\"'=,:])(?:(?<depName>(?:(?:[A-Za-z0-9-]+\\.)+[A-Za-z0-9.-]+|localhost|[0-9]+(?:\\.[0-9]+){3})(?::[0-9]+)?/[A-Za-z0-9_./-]+?)|(?<dockerHubOrgImage>[A-Za-z0-9_][A-Za-z0-9_.-]*/[A-Za-z0-9_./-]+?)|(?<dockerHubLibraryImage>[A-Za-z0-9_][A-Za-z0-9_.-]*))(?::(?<currentValue>[A-Za-z0-9_.+-]+))?@(?<currentDigest>sha256:[a-f0-9]{64})(?=$|[\\s\"'`,;)}\\]])"
+        "(?:^|[\\s\"'=,:])(?:(?<depName>(?:(?:[A-Za-z0-9-]+\\.)+[A-Za-z0-9.-]+|localhost|[0-9]+(?:\\.[0-9]+){3})(?::[0-9]+)?/[A-Za-z0-9_./-]+?)|(?<dockerHubOrgImage>[A-Za-z0-9_][A-Za-z0-9_.-]*/[A-Za-z0-9_./-]+?)|(?<dockerHubLibraryImage>[A-Za-z0-9_][A-Za-z0-9_.-]*))(?::(?<currentValue>[A-Za-z0-9_.+-]+))?@(?<currentDigest>sha256:[a-f0-9]{64})(?:$|[\\s\"'`,;)}\\]])"
       ],
       "depNameTemplate": "{{#if dockerHubLibraryImage}}docker.io/library/{{{dockerHubLibraryImage}}}{{else}}{{#if dockerHubOrgImage}}docker.io/{{{dockerHubOrgImage}}}{{else}}{{{depName}}}{{/if}}{{/if}}",
       "currentValueTemplate": "{{#if currentValue}}{{{currentValue}}}{{else}}latest{{/if}}",
