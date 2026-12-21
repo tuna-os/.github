@@ -1,0 +1,20 @@
+{
+  "empty": [],
+  "branch_covered": [
+    {"type": "required_status_checks"}
+  ],
+  "tag_covered": [
+    {
+      "enforcement": "active",
+      "target": "tag",
+      "conditions": {"ref_name": {"include": ["v*"], "exclude": []}}
+    }
+  ],
+  "tag_unrelated": [
+    {
+      "enforcement": "active",
+      "target": "tag",
+      "conditions": {"ref_name": {"include": ["stable-*"], "exclude": []}}
+    }
+  ]
+}

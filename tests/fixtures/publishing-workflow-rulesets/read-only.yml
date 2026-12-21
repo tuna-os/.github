@@ -1,0 +1,11 @@
+name: Read only
+on:
+  push:
+    tags:
+      - 'v*'
+permissions:
+  contents: read
+jobs:
+  publish:
+    steps:
+      - run: echo read-only
