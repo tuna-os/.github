@@ -309,6 +309,34 @@ class TestCheckDirectory(unittest.TestCase):
             self.assertEqual(len(violations), 1)
             self.assertIn("alpine:latest", violations[0])
 
+    def test_stops_at_dynamic_image_before_container_command(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "Justfile").write_text(
+                'run:\n  podman run --rm "$BST2_IMAGE" sh -c "echo ready"\n'
+                '  podman run --rm "{{image_name}}:{{image_tag}}" bootc switch\n'
+            )
+
+            self.assertEqual(check.check_directory(root), [])
+
+    def test_skips_shell_redirection_to_dev_null(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "Justfile").write_text("run:\n  podman pull 2>/dev/null\n")
+
+            self.assertEqual(check.check_directory(root), [])
+
+    def test_skips_partial_cache_image_assignment(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "just").mkdir()
+            (root / "just/local-cache.just").write_text(
+                'cache_repository := "registry.example/cache"\n'
+                'cache_image := "xfce-linux"\n'
+            )
+
+            self.assertEqual(check.check_directory(root), [])
+
     def test_records_variable_from_alias_and_skips_named_build_context(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

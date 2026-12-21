@@ -45,6 +45,12 @@ SHELL_SEPARATOR_RE = re.compile(r"&&|\|\||[;|]")
 CONTAINERFILE_COMMAND_RE = re.compile(r"^\s*(?:FROM\b|COPY\b.*--from=)", re.IGNORECASE)
 DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$", re.IGNORECASE)
 PYTHON_ARG_ATTRIBUTE_RE = re.compile(r"\b_args\.[A-Za-z_][A-Za-z0-9_]*")
+PARTIAL_IMAGE_NAME_ASSIGNMENT_RE = re.compile(
+    r"""(?:^|[\s,{])["']?cache_image["']?\s*(?::=|=|:)\s*["']?$""",
+    re.IGNORECASE,
+)
+DYNAMIC_OPTION_VARIABLE_RE = re.compile(r"^\$[A-Za-z_][A-Za-z0-9_]*_flag$")
+SHELL_REDIRECTION_RE = re.compile(r"^(?:\d+)?(?:>>?|<<?|&>>?)")
 LOCAL_ARGUMENT_RE = re.compile(
     r"^(?:oci(?:-archive)?:|dev/null(?:/|$)|\.{1,2}/|/|tmp/)"
 )
@@ -100,6 +106,10 @@ def _first_container_cli_image(arguments: str) -> str | None:
         token = tokens[index]
         index += 1
         if "$" in token or "{{" in token:
+            if DYNAMIC_OPTION_VARIABLE_RE.fullmatch(token.strip("'\"")):
+                continue
+            return None
+        if SHELL_REDIRECTION_RE.match(token):
             continue
         if not token.startswith("-"):
             return token
@@ -287,6 +297,14 @@ def _check_file(path: Path, root: Path) -> list[str]:
                 if LOCAL_ARGUMENT_RE.match(raw_token):
                     continue
                 prefix = reference_line[: match.start()]
+                if (
+                    PARTIAL_IMAGE_NAME_ASSIGNMENT_RE.search(prefix)
+                    and match.group("registry") is None
+                    and "/" not in match.group("name")
+                    and match.group("tag") is None
+                    and match.group("digest") is None
+                ):
+                    continue
                 if not (
                     IMAGE_FIELD_RE.search(prefix)
                     or IMAGE_ASSIGNMENT_RE.search(prefix)
