@@ -6,7 +6,19 @@
     "local>tuna-os/.github:throttle"
   ],
   "platformAutomerge": true,
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": ["before 5am on monday"],
+    "automerge": true
+  },
   "packageRules": [
+    {
+      "description": "Keep the go line of go.mod on the current patch release. setup-go installs exactly this version for release builds.",
+      "matchManagers": ["gomod"],
+      "matchDepNames": ["go"],
+      "matchDepTypes": ["golang"],
+      "rangeStrategy": "bump"
+    },
     {
       "description": "Routine bumps merge themselves once the repo's own CI is green. platformAutomerge uses GitHub's native auto-merge, so branch protection still gates every one of them -- nothing is bypassed, it just does not wait for a human to press the button.",
       "matchUpdateTypes": [

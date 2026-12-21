@@ -21,6 +21,7 @@ The established validation scripts below are dependency-free (written using Pyth
   - [7. `check-workflow-path-filters.py`](#7-check-workflow-path-filterspy)
   - [8. `check-closing-keywords.py`](#8-check-closing-keywordspy)
   - [9. `check-job-installs.py`](#9-check-job-installspy)
+  - [10. `check-publishing-workflow-rulesets.py`](#10-check-publishing-workflow-rulesetspy)
 - [Synchronization with `project-starter`](#synchronization-with-project-starter)
 - [Authoring & Updating Policy Scripts](#authoring--updating-policy-scripts)
 
@@ -38,6 +39,7 @@ The established validation scripts below are dependency-free (written using Pyth
 | [`roadmap-index.py`](#6-roadmap-indexpy) | Verifies and regenerates `ROADMAP-INDEX.md` inventory against live GitHub API data | `scripts/` | `roadmap-index-automation.yml` |
 | [`check-workflow-path-filters.py`](#7-check-workflow-path-filterspy) | Fails on a pull request `paths:` filter that has no listed reason | `scripts/` (synced to `project-starter/scripts/`) | `workflow-permissions-check.yml` (step `Check pull request path filters`). `script-self-tests.yml` runs its tests |
 | [`check-job-installs.py`](#9-check-job-installspy) | Reports unsafe PyPI/npm installs in workflow `run:` steps, including installs in credentialed or write-enabled jobs | `scripts/` | `actions-security.yml` (report-only). `script-self-tests.yml` runs its tests |
+| [`check-publishing-workflow-rulesets.py`](#10-check-publishing-workflow-rulesetspy) | Checks whether protected publishing workflow refs have a matching ruleset | `scripts/` | `publishing-workflow-ruleset-check.yml` |
 | [`test-codecov-upload-check.py`](../scripts/test-codecov-upload-check.py) | Tests the reusable Codecov upload check in report-only and enforcing modes | `scripts/` | `script-self-tests.yml` runs it |
 | [`enrollment-report.py`](../organization/README.md) | Experimental read-only policy conformance report over local checkouts | `scripts/` | `enrollment-prototype-test.yml` (tests only) |
 
@@ -397,6 +399,25 @@ python3 scripts/test_check_job_installs.py
 - `0`: No findings, or `--report-only` was provided.
 - `1`: Findings were detected in strict mode.
 - `2`: Usage error (the workflow directory does not exist).
+
+### 10. `check-publishing-workflow-rulesets.py`
+
+#### Purpose
+Scans the repositories listed in `.github/publishing-workflow-rulesets.json` for
+workflows that grant `packages: write`, `contents: write`, or `id-token: write`.
+For those workflows, branch refs compared with `github.ref` and `refs/heads/...`
+must have an applicable branch ruleset; push triggers for `v*` tags must have
+an active tag ruleset covering the tag pattern. The scheduled job is read-only
+and uses only the workflow's `GITHUB_TOKEN` (exposed to `gh` as `GH_TOKEN`).
+
+#### Validation
+```bash
+python3 scripts/check-publishing-workflow-rulesets.py
+python3 scripts/test_check_publishing_workflow_rulesets.py
+```
+
+The test uses workflow and ruleset JSON fixtures and does not contact GitHub.
+Exit code `1` reports uncovered refs; API/configuration errors exit `2`.
 
 ---
 
