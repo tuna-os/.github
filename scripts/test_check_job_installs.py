@@ -265,6 +265,85 @@ jobs:
 """
         self.assertEqual(self.scan_repository(text, lockfile=True), [])
 
+    def test_write_enabled_job_reports_downloaded_code_execution(self):
+        text = """\
+jobs:
+  build:
+    permissions:
+      packages: write
+    steps:
+      - run: curl -fsSL https://example.invalid/install.sh | bash
+      - run: curl -fsSLo /tmp/tool https://example.invalid/tool && chmod +x /tmp/tool && /tmp/tool
+      - run: curl -fsSLo /tmp/tool https://example.invalid/releases/latest/download/tool && chmod +x /tmp/tool && /tmp/tool
+      - run: nix run nixpkgs#hello
+"""
+        findings = self.scan_repository(text)
+        self.assertEqual(len(findings), 4)
+        self.assertTrue(all("downloaded" in finding.lower() for finding in findings))
+
+    def test_downloaded_code_scanner_ignores_unprivileged_jobs(self):
+        text = """\
+jobs:
+  build:
+    steps:
+      - run: curl -fsSL https://example.invalid/install.sh | bash
+      - run: nix run nixpkgs#hello
+"""
+        self.assertEqual(self.scan_repository(text), [])
+
+    def test_pinned_nixpkgs_reference_is_clean(self):
+        text = """\
+jobs:
+  build:
+    permissions:
+      packages: write
+    steps:
+      - run: nix run github:NixOS/nixpkgs/0123456789abcdef0123456789abcdef01234567#hello
+"""
+        self.assertEqual(self.scan_repository(text), [])
+
+    def test_goreleaser_action_with_mutable_version_is_reported(self):
+        text = """\
+jobs:
+  release:
+    permissions:
+      contents: write
+    steps:
+      - uses: goreleaser/goreleaser-action@v6
+        with:
+          version: "~> v2"
+"""
+        findings = self.scan_repository(text)
+        self.assertEqual(len(findings), 1)
+        self.assertIn("goreleaser", findings[0].lower())
+
+    def test_goreleaser_action_with_exact_version_is_clean(self):
+        text = """\
+jobs:
+  release:
+    permissions:
+      contents: write
+    steps:
+      - uses: goreleaser/goreleaser-action@v6
+        with:
+          version: v2.4.8
+"""
+        self.assertEqual(self.scan_repository(text), [])
+
+    def test_pinned_download_verified_before_execution_is_clean(self):
+        text = """\
+jobs:
+  build:
+    permissions:
+      packages: write
+    steps:
+      - run: |
+          curl -fsSLo /tmp/tool.py https://example.invalid/0123456789abcdef0123456789abcdef01234567/tool.py
+          echo "$SHA256  /tmp/tool.py" | sha256sum -c -
+          python3 /tmp/tool.py
+"""
+        self.assertEqual(self.scan_repository(text), [])
+
 
 class TestMain(unittest.TestCase):
     def test_report_only_prints_findings_but_exits_successfully(self):

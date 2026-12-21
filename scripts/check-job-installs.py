@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Find unsafe PyPI and npm installs in GitHub Actions jobs.
+"""Find unsafe package installs and mutable downloaded code in GitHub Actions jobs.
 
 Usage:
     python3 check-job-installs.py .github/workflows [--report-only] [--json]
@@ -75,17 +75,20 @@ def _run_blocks(text):
 
 def _tokens(text):
     """Tokenize shell text while retaining shell command boundaries."""
+    nixpkgs_fragment = "nixpkgs__fragment__"
+    text = text.replace("nixpkgs#", nixpkgs_fragment)
     lexer = shlex.shlex(text, posix=True, punctuation_chars=";&|\n")
     lexer.whitespace_split = True
     lexer.whitespace = " \t\r"
     lexer.commenters = "#"
+    lexer.wordchars += "#"
     punctuation = set(";&|\n")
     tokens = []
     for token in lexer:
         if token and all(character in punctuation for character in token):
             tokens.extend(token)
         else:
-            tokens.append(token)
+            tokens.append(token.replace(nixpkgs_fragment, "nixpkgs#"))
     return tokens
 
 
@@ -191,20 +194,7 @@ def _commands(tokens):
         segments.append(current)
 
     for segment in segments:
-        index = 0
-        while index < len(segment):
-            if segment[index] == "command":
-                index += 1
-                if index < len(segment) and segment[index] in {"-p", "--"}:
-                    index += 1
-                continue
-            if (
-                segment[index] in {"do", "env", "exec", "if", "!", "sudo", "then", "time"}
-                or re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", segment[index])
-            ):
-                index += 1
-                continue
-            break
+        index = _command_start(segment)
         if index >= len(segment):
             continue
 
@@ -239,6 +229,195 @@ def _commands(tokens):
 
         if kind is not None:
             yield kind, segment[start:]
+
+
+def _command_start(segment):
+    """Return the index of the command after shell wrappers and assignments."""
+    index = 0
+    while index < len(segment):
+        if segment[index] == "command":
+            index += 1
+            if index < len(segment) and segment[index] in {"-p", "--"}:
+                index += 1
+            continue
+        if (
+            segment[index]
+            in {"do", "env", "exec", "if", "!", "sudo", "then", "time"}
+            or re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", segment[index])
+        ):
+            index += 1
+            continue
+        break
+    return index
+
+
+def _download_segments(tokens):
+    """Yield command segments and their following shell operators."""
+    current = []
+    index = 0
+    while index < len(tokens):
+        token = tokens[index]
+        if token and all(character in ";&|\n" for character in token):
+            if current:
+                operator = token
+                index += 1
+                while (
+                    index < len(tokens)
+                    and tokens[index]
+                    and all(character in ";&|\n" for character in tokens[index])
+                ):
+                    operator += tokens[index]
+                    index += 1
+                yield current, operator
+                current = []
+                continue
+        else:
+            current.append(token)
+        index += 1
+    if current:
+        yield current, None
+
+
+def _download_target(command, arguments):
+    """Return an explicit or inferred destination for curl/wget downloads."""
+    for index, argument in enumerate(arguments):
+        if command == "curl" and argument in {"-o", "--output"}:
+            return arguments[index + 1] if index + 1 < len(arguments) else None
+        if command == "wget" and argument in {"-O", "--output-document"}:
+            return arguments[index + 1] if index + 1 < len(arguments) else None
+        if argument.startswith("--output=") or argument.startswith("--output-document="):
+            return argument.partition("=")[2]
+        if command == "curl" and argument.startswith("-") and argument.endswith("o"):
+            return arguments[index + 1] if index + 1 < len(arguments) else None
+    if any(argument == "-O" for argument in arguments):
+        url = next(
+            (argument for argument in arguments if argument.startswith(("http://", "https://"))),
+            None,
+        )
+        return Path(url.split("?", 1)[0]).name if url else None
+    return None
+
+
+def _downloaded_file_is_verified(segments, target, tokens):
+    if target not in " ".join(tokens):
+        return False
+    verifiers = {"sha256sum", "sha384sum", "sha512sum", "shasum", "gpg"}
+    for segment, _ in segments:
+        start = _command_start(segment)
+        if start >= len(segment) or segment[start] not in verifiers:
+            continue
+        if "-c" in segment[start + 1 :] or "--verify" in segment[start + 1 :]:
+            return True
+    return False
+
+
+def _executes_downloaded_file(segments, download_index, target):
+    interpreters = {
+        "bash",
+        "dash",
+        "node",
+        "perl",
+        "php",
+        "python",
+        "python2",
+        "python3",
+        "ruby",
+        "sh",
+        "zsh",
+    }
+    for segment, _ in segments[download_index + 1 :]:
+        start = _command_start(segment)
+        if start >= len(segment):
+            continue
+        command = segment[start]
+        arguments = segment[start + 1 :]
+        if command in interpreters and target in arguments:
+            return True
+        if command == target or command == f"./{target.removeprefix('./')}":
+            return True
+    return False
+
+
+def _downloaded_code_is_executed(tokens):
+    segments = list(_download_segments(tokens))
+    for index, (segment, following_operator) in enumerate(segments):
+        start = _command_start(segment)
+        if start >= len(segment):
+            continue
+        command = segment[start]
+        arguments = segment[start + 1 :]
+
+        if (
+            command == "nix"
+            and arguments
+            and arguments[0] == "run"
+            and any(argument.startswith("nixpkgs#") for argument in arguments[1:])
+        ):
+            return True
+
+        if (
+            command == "go"
+            and arguments
+            and arguments[0] in {"install", "run"}
+            and any("@latest" in argument for argument in arguments[1:])
+        ):
+            return True
+
+        if following_operator == "|" and command in {"curl", "wget"}:
+            if index + 1 < len(segments):
+                next_start = _command_start(segments[index + 1][0])
+            else:
+                next_start = 0
+            if (
+                index + 1 < len(segments)
+                and next_start < len(segments[index + 1][0])
+                and segments[index + 1][0][next_start]
+                in {"sh", "bash", "dash", "zsh", "python", "python2", "python3", "perl", "ruby"}
+            ):
+                return True
+
+        if command in {"curl", "wget"}:
+            target = _download_target(command, arguments)
+            if target and _executes_downloaded_file(segments, index, target):
+                if not _downloaded_file_is_verified(segments, target, tokens):
+                    return True
+    return False
+
+
+def _goreleaser_action_findings(text, source, job_contexts):
+    """Report mutable GoReleaser versions requested by its GitHub Action."""
+    lines = text.splitlines()
+    findings = []
+    action = re.compile(
+        r"^(\s*)-\s*uses:\s*goreleaser/goreleaser-action(?:@[^\s#]+)?(?:\s+#.*)?$",
+        re.IGNORECASE,
+    )
+    mutable_version = re.compile(
+        r"""^\s*version\s*:\s*["']?~>\s*v?\d+(?:\.\d+)?["']?\s*(?:#.*)?$"""
+    )
+    for index, line in enumerate(lines):
+        match = action.match(line)
+        if match is None:
+            continue
+        indent = len(match.group(1))
+        end = index + 1
+        while end < len(lines):
+            candidate = lines[end]
+            if candidate.strip() and len(candidate) - len(candidate.lstrip()) <= indent:
+                break
+            if re.match(rf"^ {{{indent}}}-\s", candidate):
+                break
+            end += 1
+        line_number = index + 1
+        if (
+            _is_sensitive_job(line_number, job_contexts)
+            and any(mutable_version.match(candidate) for candidate in lines[index + 1 : end])
+        ):
+            findings.append(
+                f"{source}:{line_number}: GoReleaser action uses a mutable version "
+                "constraint in a credentialed or write-enabled job"
+            )
+    return findings
 
 
 def _unpinned_packages(kind, arguments):
@@ -361,8 +540,8 @@ def _has_npm_lockfile(source):
 
 def scan_workflow_text(text, source):
     """Return human-readable findings for a single workflow's `run:` steps."""
-    findings = []
     job_contexts = _job_contexts(text)
+    findings = _goreleaser_action_findings(text, source, job_contexts)
     has_npm_lockfile = _has_npm_lockfile(source)
     for line_number, shell_text in _run_blocks(text):
         normalized = re.sub(r"\\\s*\n", " ", shell_text)
@@ -373,8 +552,14 @@ def scan_workflow_text(text, source):
                 f"{source}:{line_number}: could not parse shell command: {error}"
             )
             continue
+        sensitive = _is_sensitive_job(line_number, job_contexts)
+        if sensitive and _downloaded_code_is_executed(tokens):
+            findings.append(
+                f"{source}:{line_number}: downloaded or mutable code is executed "
+                "in a credentialed or write-enabled job; pin the source and verify "
+                "its integrity"
+            )
         for kind, arguments in _commands(tokens):
-            sensitive = _is_sensitive_job(line_number, job_contexts)
             if kind == "npx" and sensitive:
                 findings.append(
                     f"{source}:{line_number}: npx can fetch packages outside the "
@@ -450,7 +635,7 @@ def find_workflow_files(directory):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(
-        description="Report unsafe PyPI/npm installs in workflow jobs."
+        description="Report unsafe installs and mutable downloaded code in workflow jobs."
     )
     parser.add_argument(
         "directory", type=Path, help="Directory containing workflow YAML files."
@@ -473,11 +658,11 @@ def main(argv=None):
     if args.json:
         print(json.dumps({"findings": findings}))
     elif findings:
-        print(f"Found {len(findings)} unsafe package install(s):")
+        print(f"Found {len(findings)} unsafe install or code execution finding(s):")
         for finding in findings:
             print(f"  {finding}")
     else:
-        print("No unsafe PyPI/npm package installs found.")
+        print("No unsafe installs or mutable downloaded code found.")
 
     return 0 if args.report_only or not findings else 1
 
