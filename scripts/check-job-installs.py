@@ -202,7 +202,7 @@ def _npx_package_arguments(arguments):
 
 
 def _commands(tokens):
-    """Yield (kind, arguments) for pip, npm install/ci, and npx invocations."""
+    """Yield package-install commands and their arguments."""
     segments = []
     current = []
     for token in tokens:
@@ -249,6 +249,10 @@ def _commands(tokens):
                     break
                 if npm_token == "ci":
                     kind = "npm-ci"
+                    start = npm_index + 1
+                    break
+                if npm_token == "exec":
+                    kind = "npm-exec"
                     start = npm_index + 1
                     break
                 if not npm_token.startswith("-"):
@@ -543,7 +547,7 @@ def _unpinned_packages(kind, arguments):
                 packages.append(name)
         return packages
 
-    if kind == "npx":
+    if kind in {"npx", "npm-exec"}:
         arguments = _npx_package_arguments(arguments)
 
     packages = []
@@ -676,9 +680,10 @@ def scan_workflow_text(text, source):
                 "its integrity"
             )
         for kind, arguments in _commands(tokens):
-            if kind == "npx" and sensitive:
+            if kind in {"npx", "npm-exec"} and sensitive:
+                command = "npm exec" if kind == "npm-exec" else "npx"
                 findings.append(
-                    f"{source}:{line_number}: npx can fetch packages outside the "
+                    f"{source}:{line_number}: {command} can fetch packages outside the "
                     "committed npm lockfile in credentialed or write-enabled jobs; "
                     "use npm ci and a locked local executable"
                 )
@@ -737,8 +742,9 @@ def scan_workflow_text(text, source):
                     )
                     continue
             for package in _unpinned_packages(kind, arguments):
+                command = "npm exec" if kind == "npm-exec" else kind
                 findings.append(
-                    f"{source}:{line_number}: {kind} install of {package!r} "
+                    f"{source}:{line_number}: {command} install of {package!r} "
                     "has no exact version pin or hash"
                 )
     return findings

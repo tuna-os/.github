@@ -168,6 +168,19 @@ jobs:
         self.assertEqual(len(findings), 1)
         self.assertIn("prettier", findings[0])
 
+    def test_npm_exec_package_operands_are_version_checked(self):
+        text = """\
+jobs:
+  build:
+    steps:
+      - run: npm exec --yes --package=prettier@latest -- prettier
+      - run: npm exec --yes --package=eslint@8.57.0 -- eslint .
+"""
+        findings = check.scan_workflow_text(text, "ci.yml")
+        self.assertEqual(len(findings), 1)
+        self.assertIn("prettier", findings[0])
+        self.assertIn("npm exec", findings[0])
+
     def test_write_enabled_job_requires_hashed_pip_installs(self):
         text = """\
 jobs:
@@ -257,6 +270,20 @@ jobs:
         findings = self.scan_repository(text, lockfile=True)
         self.assertEqual(len(findings), 1)
         self.assertIn("committed npm lockfile", findings[0])
+
+    def test_write_enabled_job_rejects_npm_exec_package_download(self):
+        text = """\
+jobs:
+  build:
+    permissions:
+      packages: write
+    steps:
+      - run: npm exec --yes --package=prettier@latest -- prettier
+"""
+        findings = self.scan_repository(text)
+        self.assertEqual(len(findings), 1)
+        self.assertIn("npm exec", findings[0])
+        self.assertIn("credentialed or write-enabled", findings[0])
 
     def test_bare_npm_install_is_reported(self):
         text = """\
