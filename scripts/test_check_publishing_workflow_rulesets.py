@@ -6,6 +6,7 @@ import importlib.util
 import json
 import sys
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -123,9 +124,10 @@ class TestRepositoryScan(unittest.TestCase):
         workflow = (FIXTURES / "branch.yml").read_bytes()
         endpoints = []
 
-        def api(endpoint):
+        def api(endpoint, *, paginate=False):
             endpoints.append(endpoint)
             if endpoint.endswith("/contents/.github/workflows"):
+                self.assertTrue(paginate)
                 return [{"name": "build.yml", "type": "file"}]
             if endpoint.endswith("/contents/.github/workflows/build.yml"):
                 import base64
@@ -140,6 +142,53 @@ class TestRepositoryScan(unittest.TestCase):
         self.assertIn("build.yml:10: refs/heads/stable", findings[0])
         self.assertEqual(len(endpoints), 3)
 
+    def test_scans_workflows_beyond_the_default_page(self):
+        import base64
+
+        encoded = base64.b64encode(b"name: workflow\n").decode("ascii")
+        files = [
+            {"name": f"workflow-{number}.yml", "type": "file"}
+            for number in range(35)
+        ]
+        content_requests = []
+
+        def api(endpoint, *, paginate=False):
+            if endpoint.endswith("/contents/.github/workflows"):
+                self.assertTrue(paginate)
+                return files
+            if "/contents/.github/workflows/" in endpoint:
+                content_requests.append(endpoint)
+                return {"encoding": "base64", "content": encoded}
+            raise AssertionError(f"unexpected API request: {endpoint}")
+
+        self.assertEqual(check.scan_repository("tuna-os/repo", api), [])
+        self.assertEqual(len(content_requests), 35)
+
+    def test_gh_api_requests_and_flattens_all_pages(self):
+        completed = check.subprocess.CompletedProcess(
+            args=[],
+            returncode=0,
+            stdout=json.dumps([[{"name": "one"}], [{"name": "two"}]]),
+            stderr="",
+        )
+        with patch.object(check.subprocess, "run", return_value=completed) as run:
+            result = check._gh_api(
+                "repos/tuna-os/repo/contents/.github/workflows",
+                paginate=True,
+            )
+
+        self.assertEqual(result, [{"name": "one"}, {"name": "two"}])
+        self.assertEqual(
+            run.call_args.args[0],
+            [
+                "gh",
+                "api",
+                "--paginate",
+                "--slurp",
+                "repos/tuna-os/repo/contents/.github/workflows",
+            ],
+        )
+
     def test_scans_workflow_content_with_wrapped_base64(self):
         import base64
 
@@ -147,8 +196,9 @@ class TestRepositoryScan(unittest.TestCase):
         encoded = base64.b64encode(workflow).decode("ascii")
         wrapped = "\n".join(encoded[index:index + 76] for index in range(0, len(encoded), 76))
 
-        def api(endpoint):
+        def api(endpoint, *, paginate=False):
             if endpoint.endswith("/contents/.github/workflows"):
+                self.assertTrue(paginate)
                 return [{"name": "build.yml", "type": "file"}]
             if endpoint.endswith("/contents/.github/workflows/build.yml"):
                 return {"encoding": "base64", "content": wrapped}

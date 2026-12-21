@@ -202,9 +202,9 @@ def check_workflow(
     return findings
 
 
-def scan_repository(repository: str, api_call: Callable[[str], Any]) -> list[str]:
+def scan_repository(repository: str, api_call: Callable[..., Any]) -> list[str]:
     directory = f"repos/{repository}/contents/.github/workflows"
-    files = api_call(directory)
+    files = api_call(directory, paginate=True)
     if not isinstance(files, list):
         raise ScanError(f"{directory}: expected a JSON array")
 
@@ -230,9 +230,13 @@ def scan_repository(repository: str, api_call: Callable[[str], Any]) -> list[str
     return findings
 
 
-def _gh_api(endpoint: str) -> Any:
+def _gh_api(endpoint: str, *, paginate: bool = False) -> Any:
+    command = ["gh", "api"]
+    if paginate:
+        command.extend(["--paginate", "--slurp"])
+    command.append(endpoint)
     result = subprocess.run(
-        ["gh", "api", endpoint],
+        command,
         capture_output=True,
         check=False,
         text=True,
@@ -241,9 +245,18 @@ def _gh_api(endpoint: str) -> Any:
         detail = result.stderr.strip() or result.stdout.strip()
         raise ScanError(f"gh api {endpoint} failed: {detail}")
     try:
-        return json.loads(result.stdout)
+        response = json.loads(result.stdout)
     except json.JSONDecodeError as error:
         raise ScanError(f"gh api {endpoint} returned invalid JSON: {error}") from error
+    if not paginate:
+        return response
+    if not isinstance(response, list):
+        raise ScanError(f"gh api {endpoint} returned an invalid paginated response")
+    if any(isinstance(page, list) for page in response):
+        if not all(isinstance(page, list) for page in response):
+            raise ScanError(f"gh api {endpoint} returned an invalid paginated response")
+        return [item for page in response for item in page]
+    return response
 
 
 def load_repositories(path: Path) -> list[str]:
