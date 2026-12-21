@@ -146,6 +146,8 @@ def _tag_ruleset_covers_vstar(rulesets: list[dict[str, Any]]) -> bool:
             continue
         if not isinstance(exclude, list) or not all(isinstance(item, str) for item in exclude):
             continue
+        include = [pattern.removeprefix("refs/tags/") for pattern in include]
+        exclude = [pattern.removeprefix("refs/tags/") for pattern in exclude]
         exclusions_overlap = any(
             pattern == "~ALL" or pattern.startswith(("v", "*", "?", "["))
             for pattern in exclude

@@ -82,6 +82,16 @@ class TestRulesetChecks(unittest.TestCase):
             [],
         )
 
+    def test_api_tag_ruleset_ref_prefix_covers_v_tags(self):
+        ref = check.WorkflowRef("refs/tags/v*", 5, "tag")
+        self.assertEqual(
+            check.check_ref(
+                "tuna-os/repo", "release.yml", ref,
+                lambda _: RULESETS["tag_covered_api"],
+            ),
+            [],
+        )
+
     def test_tag_ruleset_must_cover_v_tags(self):
         ref = check.WorkflowRef("refs/tags/v*", 5, "tag")
         unrelated = lambda _endpoint: RULESETS["tag_unrelated"]
