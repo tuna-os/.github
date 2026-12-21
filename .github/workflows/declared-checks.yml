@@ -63,6 +63,7 @@ jobs:
         run: |
           python3 - <<'PY'
           # DECLARED_CHECKS_BEGIN
+          import fnmatch
           import json
           import os
           import re
@@ -74,6 +75,7 @@ jobs:
           CHECK_IDS = {
               "ruff", "eslint", "oxlint", "cargo-clippy", "cargo-test",
               "go-vet", "go-test", "golangci-lint", "node-test", "make-check",
+              "unreferenced-tests",
           }
           IGNORED_DIRS = {".git", ".venv", "node_modules", "target", "vendor"}
 
@@ -83,11 +85,38 @@ jobs:
                   if not IGNORED_DIRS.intersection(path.relative_to(root).parts)
               ]
 
-          def discover_checks(root):
+          def check_recipe_blocks(text):
+              lines = text.splitlines()
+              blocks = []
+              for index, line in enumerate(lines):
+                  if not re.match(r"^check\s*:", line):
+                      continue
+                  block = [line]
+                  for following in lines[index + 1:]:
+                      if following.strip() and not following.startswith((" ", "\t")):
+                          break
+                      block.append(following)
+                  blocks.append("\n".join(block))
+              return blocks
+
+          def test_module_names(path):
+              names = {path.name, path.stem}
+              if path.name.startswith("test_") and path.name.endswith(".py"):
+                  names.add(path.name[len("test_"):-len(".py")])
+              elif path.name.endswith("_test.go"):
+                  names.add(path.name[:-len("_test.go")])
+              elif path.name.endswith(".test.mjs"):
+                  names.add(path.name[:-len(".test.mjs")])
+              return {name for name in names if name}
+
+          def discover_checks(root, baseline=None):
               checks = []
               errors = []
+              baseline = baseline or {"allow": {}}
 
-              def add(check_id, command, cwd=root, local_bins=(), env=None):
+              def add(
+                  check_id, command, cwd=root, local_bins=(), env=None, findings=None
+              ):
                   check = {
                       "id": check_id,
                       "command": command,
@@ -97,6 +126,8 @@ jobs:
                       check["local_bins"] = local_bins
                   if env:
                       check["env"] = env
+                  if findings is not None:
+                      check["findings"] = findings
                   checks.append(check)
 
               ruff_dirs = {
@@ -183,27 +214,84 @@ jobs:
                   add("node-test", ["node", "--test", "tests/"])
 
               makefile = root / "Makefile"
+              recipe_blocks = []
               if makefile.is_file():
                   try:
                       text = makefile.read_text(encoding="utf-8")
                   except (OSError, UnicodeError) as error:
                       errors.append(f"could not inspect {makefile}: {error}")
                   else:
-                      if re.search(r"^check\s*:", text, re.MULTILINE):
+                      recipe_blocks.extend(check_recipe_blocks(text))
+                      if recipe_blocks:
                           add("make-check", ["make", "check"])
+
+              for filename in ("justfile", "Justfile"):
+                  justfile = root / filename
+                  if not justfile.is_file():
+                      continue
+                  try:
+                      text = justfile.read_text(encoding="utf-8")
+                  except (OSError, UnicodeError) as error:
+                      errors.append(f"could not inspect {justfile}: {error}")
+                      continue
+                  recipe_blocks.extend(check_recipe_blocks(text))
+
+              test_files = [
+                  path
+                  for pattern in ("test_*.py", "*_test.go", "*.test.mjs")
+                  for path in project_files(root, pattern)
+                  if path.is_file()
+              ]
+              recipe_text = "\n".join(recipe_blocks)
+              if any(
+                  name in recipe_text
+                  for path in test_files
+                  for name in test_module_names(path)
+              ):
+                  workflow_text = []
+                  workflows_dir = root / ".github/workflows"
+                  if workflows_dir.is_dir():
+                      for path in workflows_dir.rglob("*"):
+                          if not path.is_file() or IGNORED_DIRS.intersection(
+                              path.relative_to(root).parts
+                          ):
+                              continue
+                          try:
+                              workflow_text.append(path.read_text(encoding="utf-8"))
+                          except (OSError, UnicodeError) as error:
+                              errors.append(f"could not inspect {path}: {error}")
+                  references = recipe_text + "\n" + "\n".join(workflow_text)
+                  allowed = baseline.get("allow", {})
+                  findings = []
+                  for path in test_files:
+                      relative = path.relative_to(root).as_posix()
+                      is_allowed = any(
+                          fnmatch.fnmatchcase(relative, pattern)
+                          for pattern in allowed
+                      )
+                      is_referenced = any(
+                          name in references for name in test_module_names(path)
+                      )
+                      if not is_allowed and not is_referenced:
+                          findings.append(relative)
+                  add(
+                      "unreferenced-tests",
+                      ["unreferenced test discovery"],
+                      findings=sorted(findings),
+                  )
               return checks, errors
 
           def load_baseline(path):
               if not path.exists():
-                  return {"baseline": {}, "skip": {}}
+                  return {"baseline": {}, "skip": {}, "allow": {}}
               if not path.is_file():
                   raise ValueError(f"baseline path is not a file: {path}")
               try:
                   data = json.loads(path.read_text(encoding="utf-8"))
               except (OSError, UnicodeError, json.JSONDecodeError) as error:
                   raise ValueError(f"cannot read baseline as JSON: {error}") from error
-              if not isinstance(data, dict) or set(data) - {"baseline", "skip"}:
-                  raise ValueError("baseline must contain only 'baseline' and 'skip' mappings")
+              if not isinstance(data, dict) or set(data) - {"baseline", "skip", "allow"}:
+                  raise ValueError("baseline must contain only 'baseline', 'skip', and 'allow' mappings")
               config = {}
               for category in ("baseline", "skip"):
                   entries = data.get(category, {})
@@ -215,6 +303,15 @@ jobs:
                       if not isinstance(reason, str) or not reason.strip():
                           raise ValueError(f"{category}.{check_id} needs a non-empty reason")
                   config[category] = entries
+              allow = data.get("allow", {})
+              if not isinstance(allow, dict):
+                  raise ValueError("'allow' must be an object of paths or globs to reasons")
+              for pattern, reason in allow.items():
+                  if not pattern.strip():
+                      raise ValueError("'allow' paths and globs must not be empty")
+                  if not isinstance(reason, str) or not reason.strip():
+                      raise ValueError(f"allow.{pattern} needs a non-empty reason")
+              config["allow"] = allow
               overlap = set(config["baseline"]) & set(config["skip"])
               if overlap:
                   raise ValueError(f"checks cannot be both baselined and skipped: {', '.join(sorted(overlap))}")
@@ -265,7 +362,7 @@ jobs:
                   write_summary(summary_path, "Declared Checks", [f"❌ {message}"])
                   return 1 if blocking else 0
 
-              checks, discovery_errors = discover_checks(root)
+              checks, discovery_errors = discover_checks(root, baseline)
               rows = [f"❌ {error}" for error in discovery_errors]
               failed = bool(discovery_errors)
               for check in checks:
@@ -273,11 +370,21 @@ jobs:
                   if check_id in baseline["skip"]:
                       rows.append(f"⏭️ `{check_id}` skipped: {baseline['skip'][check_id]}")
                       continue
-                  print(f"Running {check_id} in {check['cwd']}")
-                  code, detail = run_check(check)
+                  is_finding_check = "findings" in check
+                  if is_finding_check:
+                      code = 1 if check["findings"] else 0
+                      detail = (
+                          "unreferenced test files: " + ", ".join(check["findings"])
+                          if check["findings"]
+                          else ""
+                      )
+                  else:
+                      print(f"Running {check_id} in {check['cwd']}")
+                      code, detail = run_check(check)
+                  command = " ".join(check["command"])
                   if code == 0:
-                      rows.append(f"✅ `{check_id}` passed (`{' '.join(check['command'])}`)")
-                  elif detail:
+                      rows.append(f"✅ `{check_id}` passed (`{command}`)")
+                  elif detail and not is_finding_check:
                       failed = True
                       rows.append(
                           f"❌ `{check_id}` failed with exit code {code}: {detail}"
@@ -286,6 +393,7 @@ jobs:
                       rows.append(
                           f"⚠️ `{check_id}` has baselined debt "
                           f"({baseline['baseline'][check_id]}); exit code {code}"
+                          + (f": {detail}" if detail else "")
                       )
                   else:
                       failed = True

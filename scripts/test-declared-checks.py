@@ -217,6 +217,134 @@ class DeclaredChecksTests(unittest.TestCase):
                 {check["id"] for check in self.checks.discover_checks(root)[0]},
             )
 
+    def test_unreferenced_tests_flags_orphan_files_and_reports_findings(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            tests = root / "tests"
+            tests.mkdir()
+            (tests / "test_smoke.py").touch()
+            (tests / "test_orphan.py").touch()
+            (root / "Makefile").write_text(
+                "check:\n\tpython -m unittest tests.test_smoke\n",
+                encoding="utf-8",
+            )
+
+            checks, errors = self.checks.discover_checks(root)
+
+            self.assertEqual(errors, [])
+            check = next(check for check in checks if check["id"] == "unreferenced-tests")
+            self.assertEqual(check["findings"], ["tests/test_orphan.py"])
+
+            summary = root / "summary.md"
+            environment = {
+                "DECLARED_CHECKS_BASELINE": ".github/declared-checks.yml",
+                "DECLARED_CHECKS_BLOCKING": "false",
+                "GITHUB_STEP_SUMMARY": str(summary),
+            }
+            with chdir(root), patch.dict(os.environ, environment), patch.object(
+                self.checks, "run_check", return_value=(0, "")
+            ), redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                self.assertEqual(self.checks.main(), 0)
+                self.assertIn("unreferenced-tests", summary.read_text(encoding="utf-8"))
+                self.assertIn("tests/test_orphan.py", summary.read_text(encoding="utf-8"))
+                summary.write_text("", encoding="utf-8")
+                os.environ["DECLARED_CHECKS_BLOCKING"] = "true"
+                self.assertEqual(self.checks.main(), 1)
+
+                (root / ".github").mkdir()
+                (root / ".github/declared-checks.yml").write_text(
+                    json.dumps(
+                        {"baseline": {"unreferenced-tests": "Legacy test suite"}}
+                    ),
+                    encoding="utf-8",
+                )
+                summary.write_text("", encoding="utf-8")
+                self.assertEqual(self.checks.main(), 0)
+                self.assertIn(
+                    "tests/test_orphan.py", summary.read_text(encoding="utf-8")
+                )
+
+    def test_unreferenced_tests_accepts_workflow_references(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            tests = root / "tests"
+            tests.mkdir()
+            (tests / "test_smoke.py").touch()
+            (tests / "test_ci.py").touch()
+            (tests / "other_test.go").touch()
+            (tests / "module.test.mjs").touch()
+            (root / "Justfile").write_text(
+                "check:\n    python -m unittest tests.test_smoke\n",
+                encoding="utf-8",
+            )
+            workflows = root / ".github/workflows"
+            workflows.mkdir(parents=True)
+            (workflows / "tests.yml").write_text(
+                "run: python -m unittest tests.test_ci\n"
+                "  go test ./tests/other_test.go\n"
+                "  node tests/module.test.mjs\n",
+                encoding="utf-8",
+            )
+
+            checks, errors = self.checks.discover_checks(root)
+
+            self.assertEqual(errors, [])
+            self.assertEqual(
+                next(check for check in checks if check["id"] == "unreferenced-tests")[
+                    "findings"
+                ],
+                [],
+            )
+
+    def test_unreferenced_tests_allow_list_requires_reasons_and_exempts_paths(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            tests = root / "tests"
+            tests.mkdir()
+            (tests / "test_smoke.py").touch()
+            (tests / "test_opt_in.py").touch()
+            (root / "Makefile").write_text(
+                "check:\n\tpython -m unittest tests.test_smoke\n",
+                encoding="utf-8",
+            )
+            baseline_path = root / ".github/declared-checks.yml"
+            baseline_path.parent.mkdir()
+            baseline_path.write_text(
+                json.dumps({"allow": {"tests/test_opt_*.py": "Requires a live service"}}),
+                encoding="utf-8",
+            )
+
+            config = self.checks.load_baseline(baseline_path)
+            checks, errors = self.checks.discover_checks(root, config)
+
+            self.assertEqual(errors, [])
+            self.assertEqual(
+                next(check for check in checks if check["id"] == "unreferenced-tests")[
+                    "findings"
+                ],
+                [],
+            )
+            baseline_path.write_text(
+                json.dumps({"allow": {"tests/test_opt_*.py": "  "}}),
+                encoding="utf-8",
+            )
+            with self.assertRaises(ValueError):
+                self.checks.load_baseline(baseline_path)
+
+    def test_unreferenced_tests_is_not_discovered_without_recipe_module_names(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            tests = root / "tests"
+            tests.mkdir()
+            (tests / "test_orphan.py").touch()
+            (root / "Makefile").write_text("check:\n\tpython -m unittest\n", encoding="utf-8")
+            (root / "justfile").write_text("check:\n    cargo test\n", encoding="utf-8")
+
+            checks, errors = self.checks.discover_checks(root)
+
+            self.assertEqual(errors, [])
+            self.assertNotIn("unreferenced-tests", {check["id"] for check in checks})
+
     def test_baseline_and_skip_entries_require_reasons(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "declared-checks.yml"
