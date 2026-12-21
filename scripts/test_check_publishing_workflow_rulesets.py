@@ -48,6 +48,15 @@ class TestWorkflowReferences(unittest.TestCase):
         text = (FIXTURES / "branch.yml").read_text(encoding="utf-8")
         self.assertTrue(check.has_write_permission(text))
 
+    def test_write_all_permission_is_detected_at_workflow_and_job_levels(self):
+        workflows = (
+            "permissions: write-all\n",
+            "jobs:\n  publish:\n    permissions: write-all\n",
+        )
+        for text in workflows:
+            with self.subTest(text=text):
+                self.assertTrue(check.has_write_permission(text))
+
 
 class TestRulesetChecks(unittest.TestCase):
     def test_empty_branch_rules_fail_and_nonempty_pass(self):

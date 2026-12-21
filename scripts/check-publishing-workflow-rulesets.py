@@ -64,6 +64,8 @@ def has_write_permission(text: str) -> bool:
         if key == "permissions" and (
             not parents or (len(parents) == 2 and parents[0] == "jobs")
         ):
+            if _clean_value(value) == "write-all":
+                return True
             inline = re.findall(
                 r"(packages|contents|id-token)\s*:\s*write\b", value
             )
