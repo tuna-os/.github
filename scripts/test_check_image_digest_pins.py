@@ -258,15 +258,88 @@ class TestCheckDirectory(unittest.TestCase):
         self.assertEqual(len(violations), 1)
         self.assertIn("registry.example/tools:latest", violations[0])
 
-    def test_checks_image_assignments_with_variable_tags(self):
+    def test_skips_image_references_with_variables(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             (root / "Justfile").write_text(
-                "BASE_IMAGE := registry.example/base:${{ vars.BASE_TAG }}\n"
+                'pull:\n  podman pull "$BST2_IMAGE"\n'
+                '  podman pull "${IMAGE_REGISTRY}/${STAGING_NAME}@${UNSIGNED_DIGEST}"\n'
+                "BASE_IMAGE := {{image_name}}:{{image_tag}}\n"
+            )
+            (root / ".github/workflows").mkdir(parents=True)
+            (root / ".github/workflows/build.yml").write_text(
+                'jobs:\n  build:\n    container:\n'
+                '      image: "${{ vars.IMAGE_REGISTRY }}/${{ vars.STAGING_NAME }}"'
+                '\n'
             )
             violations = check.check_directory(root)
-        self.assertEqual(len(violations), 1)
-        self.assertIn("Justfile:1", violations[0])
+        self.assertEqual(violations, [])
+
+    def test_skips_local_images(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "Justfile").write_text(
+                "pull:\n  podman pull localhost/secure-boot-signing:latest\n"
+            )
+            self.assertEqual(check.check_directory(root), [])
+
+    def test_skips_transport_and_path_arguments(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "Containerfile").write_text(
+                "FROM oci-archive:/tmp/x.oci:latest\n"
+                "FROM oci:.build-out\n"
+                "FROM dev/null\n"
+                "FROM ./files/base\n"
+                "FROM tmp/base\n"
+            )
+            self.assertEqual(check.check_directory(root), [])
+
+    def test_skips_container_options_and_non_image_operands(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "Justfile").write_text(
+                "run:\n"
+                "  podman run $tty_flag --pull-never alpine:latest\n"
+                f"  podman run --pull=never alpine@{DIGEST}\n"
+                '  podman image umount "$ID"\n'
+                f"  $SUDO_CMD podman run --rm --pull=never alpine@{DIGEST}\n"
+            )
+            violations = check.check_directory(root)
+            self.assertEqual(len(violations), 1)
+            self.assertIn("alpine:latest", violations[0])
+
+    def test_records_variable_from_alias_and_skips_named_build_context(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "Containerfile").write_text(
+                "FROM ${BASE_IMAGE} AS xfce-linux-ref\n"
+                "COPY --from=xfce-linux-ref /out /out\n"
+                "COPY --from=branding /branding /branding\n"
+            )
+            self.assertEqual(check.check_directory(root), [])
+
+    def test_skips_python_argparse_image_attributes(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "tools").mkdir()
+            (root / "tools/bst-dashboard.py").write_text(
+                'subprocess.run(f"podman pull {_args.bst_image}", shell=True)\n'
+            )
+            self.assertEqual(check.check_directory(root), [])
+
+    def test_rejects_unpinned_registry_images(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "Justfile").write_text(
+                "pull:\n"
+                "  podman pull quay.io/foo/bar:tag\n"
+                "  podman pull debian:sid\n"
+            )
+            violations = check.check_directory(root)
+        self.assertEqual(len(violations), 2)
+        self.assertTrue(any("quay.io/foo/bar:tag" in item for item in violations))
+        self.assertTrue(any("debian:sid" in item for item in violations))
 
     def test_checks_yaml_image_environment_keys(self):
         with tempfile.TemporaryDirectory() as temp:
