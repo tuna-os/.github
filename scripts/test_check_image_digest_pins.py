@@ -59,6 +59,30 @@ class TestCheckDirectory(unittest.TestCase):
             )
             self.assertEqual(check.check_directory(root), [])
 
+    def test_checks_unqualified_docker_hub_image_references(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            workflows = root / ".github/workflows"
+            workflows.mkdir(parents=True)
+            (workflows / "build.yml").write_text(
+                "jobs:\n  build:\n    container:\n"
+                "      image: bst2:latest\n"
+                "    steps: []\n"
+            )
+            (root / "Justfile").write_text("pull:\n  docker pull bst2:latest\n")
+            violations = check.check_directory(root)
+            self.assertEqual(len(violations), 2)
+            self.assertIn("image `bst2:latest`", violations[0])
+            self.assertTrue(any("Justfile:2" in item for item in violations))
+
+            (workflows / "build.yml").write_text(
+                "jobs:\n  build:\n    container:\n"
+                f"      image: bst2@{DIGEST}\n"
+                "    steps: []\n"
+            )
+            (root / "Justfile").write_text(f"pull:\n  docker pull bst2@{DIGEST}\n")
+            self.assertEqual(check.check_directory(root), [])
+
     def test_accepts_tagless_pin_and_checks_copy_from(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

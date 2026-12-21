@@ -20,8 +20,7 @@ from pathlib import Path
 
 IMAGE_REFERENCE_RE = re.compile(
     r"""
-    (?P<registry>[A-Za-z0-9.-]+(?::[0-9]+)?)
-    /
+    (?:(?P<registry>[A-Za-z0-9.-]+(?::[0-9]+)?)/)?
     (?P<name>[A-Za-z0-9_][A-Za-z0-9_./-]*?)
     (?::(?P<tag>[^:\s"'`,;@)\]}]+))?
     (?:@(?P<digest>[^\s"'`,;)\]}]+))?
@@ -67,21 +66,64 @@ def _check_file(path: Path, root: Path) -> list[str]:
     for line_number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
         if line.lstrip().startswith("#") or not _is_image_reference_line(line, path):
             continue
-        for match in IMAGE_REFERENCE_RE.finditer(line):
-            prefix = line[: match.start()]
+        reference_line = line
+        allow_unqualified_command = False
+        if path.name.startswith("Containerfile"):
+            from_match = re.match(r"^\s*FROM\b", line, re.IGNORECASE)
+            copy_match = re.search(r"--from=", line, re.IGNORECASE)
+            if from_match:
+                reference_line = line[from_match.end() :].lstrip()
+                platform_match = re.match(
+                    r"--platform=\S+\s+", reference_line, re.IGNORECASE
+                )
+                if platform_match:
+                    reference_line = reference_line[platform_match.end() :]
+            elif copy_match:
+                reference_line = line[copy_match.end() :]
+        else:
+            command_match = CONTAINER_COMMAND_RE.search(line)
+            if command_match:
+                reference_line = line[command_match.end() :]
+                verb_match = re.match(r"\s*\S+", reference_line)
+                if verb_match:
+                    verb = verb_match.group().strip().lower()
+                    reference_line = reference_line[verb_match.end() :]
+                    allow_unqualified_command = (
+                        verb in {"create", "from", "pull", "run"}
+                        and not reference_line.lstrip().startswith("-")
+                    )
+                    if verb in {"buildx", "container", "image", "manifest"}:
+                        subcommand_match = re.match(r"\s*\S+", reference_line)
+                        if subcommand_match:
+                            reference_line = reference_line[subcommand_match.end() :]
+        for index, match in enumerate(IMAGE_REFERENCE_RE.finditer(reference_line)):
+            if path.name.startswith("Containerfile") and index > 0:
+                break
+            prefix = reference_line[: match.start()]
             if not (
                 IMAGE_FIELD_RE.search(prefix)
                 or IMAGE_ASSIGNMENT_RE.search(prefix)
-                or CONTAINER_COMMAND_RE.search(prefix)
+                or CONTAINER_COMMAND_RE.search(line)
                 or (
                     path.name.startswith("Containerfile")
                     and CONTAINERFILE_COMMAND_RE.match(line)
                 )
             ):
                 continue
-            registry = match.group("registry").lower()
+            registry = match.group("registry")
+            if (
+                registry is None
+                and not IMAGE_FIELD_RE.search(prefix)
+                and not IMAGE_ASSIGNMENT_RE.search(prefix)
+                and not (
+                    path.name.startswith("Containerfile")
+                    and CONTAINERFILE_COMMAND_RE.match(line)
+                )
+                and not allow_unqualified_command
+            ):
+                continue
             name = match.group("name")
-            reference = f"{registry}/{name}"
+            reference = f"{registry.lower()}/{name}" if registry else name
             if match.group("tag"):
                 reference += f":{match.group('tag')}"
             if reference.startswith("ghcr.io/tuna-os/"):

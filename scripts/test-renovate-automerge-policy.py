@@ -15,6 +15,7 @@ from __future__ import annotations
 import fnmatch
 import importlib.util
 import pathlib
+import re
 import sys
 
 _src = pathlib.Path(__file__).with_name("check-renovate-automerge-policy.py")
@@ -154,6 +155,43 @@ def main() -> int:
         failures.append(
             "  - default.json image digest manager must extract depName and currentDigest"
         )
+    else:
+        manager = digest_managers[0]
+        short_name = "bst2"
+        image_digest = "sha256:" + "a" * 64
+        matching = []
+        for match_string in manager.get("matchStrings", []):
+            python_pattern = re.sub(
+                r"\(\?<([A-Za-z][A-Za-z0-9_]*)>",
+                r"(?P<\1>",
+                match_string,
+            )
+            match = re.search(
+                python_pattern,
+                f"image: {short_name}@{image_digest}",
+                flags=re.MULTILINE,
+            )
+            if match:
+                matching.append(match.groupdict())
+        expected_name = "dockerHubLibraryImage"
+        if not any(
+            captures.get(expected_name) == short_name
+            and captures.get("currentDigest") == image_digest
+            for captures in matching
+        ):
+            failures.append(
+                "  - default.json image digest manager does not match and capture "
+                "an unqualified Docker Hub image such as bst2@sha256:<64 hex>"
+            )
+        template = manager.get("depNameTemplate", "")
+        if (
+            f"docker.io/library/{{{{{{{expected_name}}}}}}}" not in template
+            or "{{{depName}}}" not in template
+        ):
+            failures.append(
+                "  - default.json image digest manager must normalize Docker Hub "
+                "short names to docker.io/library/<name>"
+            )
 
     digest_rules = [
         rule
