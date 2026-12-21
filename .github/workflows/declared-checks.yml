@@ -220,8 +220,12 @@ jobs:
               if shutil.which(command[0], path=env.get("PATH")) is None:
                   return 127, f"required command not found: {command[0]}"
               print(f"::group::{check['id']}: {' '.join(command)}")
-              result = subprocess.run(command, cwd=check["cwd"], check=False, env=env)
-              print("::endgroup::")
+              try:
+                  result = subprocess.run(command, cwd=check["cwd"], check=False, env=env)
+              except OSError as error:
+                  return 126, f"could not launch command: {error}"
+              finally:
+                  print("::endgroup::")
               return result.returncode, ""
 
           def write_summary(path, title, rows):
