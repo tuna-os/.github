@@ -568,6 +568,42 @@ jobs:
 """
                 self.assertEqual(self.scan_repository(text), [])
 
+    def test_wget_short_option_clusters_handle_output_and_directory_options(self):
+        cases = (
+            ("wget -qP /tmp https://example.invalid/install.sh", "bash install.sh", 0),
+            ("wget -qP/tmp https://example.invalid/install.sh", "bash install.sh", 0),
+            ("wget -qO- https://example.invalid/install.sh", "bash install.sh", 0),
+            (
+                "wget -qO- https://example.invalid/install.sh > /tmp/install.sh",
+                "bash /tmp/install.sh",
+                1,
+            ),
+            (
+                "wget -qO /tmp/install.sh https://example.invalid/install.sh",
+                "bash /tmp/install.sh",
+                1,
+            ),
+            (
+                "wget -qO/tmp/install.sh https://example.invalid/install.sh",
+                "bash /tmp/install.sh",
+                1,
+            ),
+        )
+        for download_command, execution_command, expected_findings in cases:
+            with self.subTest(download_command=download_command):
+                text = f"""\
+jobs:
+  build:
+    permissions:
+      packages: write
+    steps:
+      - run: {download_command}
+      - run: {execution_command}
+"""
+                self.assertEqual(
+                    len(self.scan_repository(text)), expected_findings
+                )
+
     def test_wget_download_verification_still_exempts_execution(self):
         for verification_command in (
             'echo "$SHA256  install.sh" | sha256sum -c -',
