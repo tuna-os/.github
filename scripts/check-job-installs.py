@@ -419,7 +419,7 @@ def _download_target(command, arguments):
     """Return an explicit or inferred destination for curl/wget downloads."""
     redirect_target = None
     for index, argument in enumerate(arguments):
-        if argument in {">", ">>"}:
+        if argument in {">", ">>", "&>", "&>>"}:
             if index > 0 and arguments[index - 1] == "2":
                 continue
             redirect_target = (
@@ -505,6 +505,7 @@ def _executes_downloaded_file(segments, download_index, target):
     interpreters = {
         "bash",
         "dash",
+        ".",
         "node",
         "perl",
         "php",
@@ -513,6 +514,7 @@ def _executes_downloaded_file(segments, download_index, target):
         "python3",
         "ruby",
         "sh",
+        "source",
         "zsh",
     }
     remaining = segments[download_index + 1 :]

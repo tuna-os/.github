@@ -458,6 +458,19 @@ jobs:
         self.assertEqual(len(findings), 1)
         self.assertIn("downloaded", findings[0].lower())
 
+    def test_write_enabled_job_reports_code_downloaded_with_combined_redirection(self):
+        text = """\
+jobs:
+  build:
+    permissions:
+      packages: write
+    steps:
+      - run: curl -fsSL https://example.invalid/install.sh &> /tmp/install.sh && bash /tmp/install.sh
+"""
+        findings = self.scan_repository(text)
+        self.assertEqual(len(findings), 1)
+        self.assertIn("downloaded", findings[0].lower())
+
     def test_wget_stdout_redirection_does_not_infer_download_target(self):
         text = """\
 jobs:
@@ -516,6 +529,22 @@ jobs:
         findings = self.scan_repository(text)
         self.assertEqual(len(findings), 1)
         self.assertIn("downloaded", findings[0].lower())
+
+    def test_write_enabled_job_reports_sourced_downloaded_code_across_steps(self):
+        text = """\
+jobs:
+  build:
+    permissions:
+      packages: write
+    steps:
+      - run: curl -fsSLo /tmp/tool https://example.invalid/tool
+      - run: curl -fsSLo /tmp/other-tool https://example.invalid/other-tool
+      - run: source /tmp/tool
+      - run: . /tmp/other-tool
+"""
+        findings = self.scan_repository(text)
+        self.assertEqual(len(findings), 2)
+        self.assertTrue(all("downloaded" in finding.lower() for finding in findings))
 
     def test_pinned_nixpkgs_reference_is_clean(self):
         text = """\
