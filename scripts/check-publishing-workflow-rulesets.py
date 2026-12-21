@@ -17,6 +17,7 @@ WRITE_SCOPES = {"packages", "contents", "id-token"}
 KEY_VALUE = re.compile(r"^([A-Za-z0-9_-]+)\s*:\s*(.*?)\s*$")
 BRANCH_REF = re.compile(r"refs/heads/([-A-Za-z0-9._/]+)")
 BRANCH_COMPARISON = re.compile(r"(?:==|!=)")
+BLOCK_SCALAR = re.compile(r"[>|](?:[+-][1-9]?|[1-9][+-]?)?")
 TAG_RULESET_INCLUDES = {"*", "v*", "v**", "~ALL"}
 
 
@@ -91,12 +92,52 @@ def _inline_tag_values(value: str) -> list[str]:
 def workflow_refs(text: str) -> list[WorkflowRef]:
     """Return branch comparisons and v* push-tag triggers with source lines."""
     refs: list[WorkflowRef] = []
-    for number, raw in enumerate(text.splitlines(), start=1):
+    lines = text.splitlines()
+    for index, raw in enumerate(lines):
         if raw.lstrip().startswith("#"):
             continue
-        if "github.ref" in raw and BRANCH_COMPARISON.search(raw):
-            for match in BRANCH_REF.finditer(raw):
-                refs.append(WorkflowRef(f"refs/heads/{match.group(1)}", number, "branch"))
+        entry = _entry(raw)
+        if not entry and raw.lstrip().startswith("- "):
+            indent = len(raw) - len(raw.lstrip(" "))
+            item_entry = _entry(raw[indent + 2:])
+            if item_entry:
+                entry = (indent + 2, item_entry[1], item_entry[2])
+        if not entry or entry[1] != "if":
+            continue
+        indent, _, value = entry
+        value = value.strip()
+        block_scalar = BLOCK_SCALAR.fullmatch(value) is not None
+        scalar_lines = [] if block_scalar else [(index + 1, value)]
+        for number, continuation in enumerate(lines[index + 1:], start=index + 2):
+            if continuation.strip():
+                continuation_indent = len(continuation) - len(continuation.lstrip(" "))
+                if continuation_indent <= indent:
+                    break
+                scalar_lines.append((number, continuation.strip()))
+            elif block_scalar or scalar_lines:
+                scalar_lines.append((number, ""))
+
+        scalar = " ".join(part for _, part in scalar_lines)
+        if "github.ref" not in scalar or not BRANCH_COMPARISON.search(scalar):
+            continue
+        offsets: list[tuple[int, int]] = []
+        offset = 0
+        for number, part in scalar_lines:
+            offsets.append((offset, number))
+            offset += len(part) + 1
+        for match in BRANCH_REF.finditer(scalar):
+            source_line = offsets[0][1]
+            for start, number in offsets:
+                if start > match.start():
+                    break
+                source_line = number
+            refs.append(
+                WorkflowRef(
+                    f"refs/heads/{match.group(1)}",
+                    source_line,
+                    "branch",
+                )
+            )
 
     stack: list[tuple[int, str]] = []
     for number, raw in enumerate(text.splitlines(), start=1):

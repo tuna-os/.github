@@ -1,0 +1,325 @@
+#!/usr/bin/env python3
+"""Self-tests for the declared-checks reusable workflow."""
+
+import importlib.util
+import io
+import json
+import os
+import tempfile
+import unittest
+from contextlib import chdir, redirect_stderr, redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
+from textwrap import dedent
+
+ROOT = Path(__file__).resolve().parents[1]
+WORKFLOW = ROOT / ".github/workflows/declared-checks.yml"
+
+
+def load_workflow_script():
+    text = WORKFLOW.read_text(encoding="utf-8")
+    start = "# DECLARED_CHECKS_BEGIN\n"
+    end = "# DECLARED_CHECKS_END\n"
+    if start not in text or end not in text:
+        raise AssertionError("workflow does not contain its declared-checks script")
+    source = text.split(start, 1)[1].split(end, 1)[0]
+    with tempfile.NamedTemporaryFile("w", suffix=".py", encoding="utf-8") as file:
+        file.write(dedent(source))
+        file.flush()
+        spec = importlib.util.spec_from_file_location("declared_checks", file.name)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+
+class DeclaredChecksTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.checks = load_workflow_script()
+
+    def test_installs_node_tools_from_locked_manifest(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        tool_dir = ROOT / ".github/workflows/declared-checks-tools"
+        manifest = json.loads((tool_dir / "package.json").read_text(encoding="utf-8"))
+
+        self.assertIn("repository: tuna-os/.github", workflow)
+        self.assertIn("path: declared-checks-tools-lockfile", workflow)
+        self.assertRegex(workflow, r"(?m)^\s+ref: [0-9a-f]{40}$")
+        self.assertIn('npm ci --prefix "$tool_prefix"', workflow)
+        self.assertNotIn("npm install --prefix", workflow)
+        lockfile = json.loads(
+            (tool_dir / "package-lock.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(
+            set(manifest["dependencies"]),
+            {"eslint", "oxlint"},
+        )
+        self.assertEqual(
+            lockfile["packages"][""]["dependencies"], manifest["dependencies"]
+        )
+
+    def test_discovers_declared_check_types(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "ruff.toml").touch()
+            (root / ".eslintrc.json").touch()
+            (root / ".oxlintrc.json").touch()
+            (root / "clippy.toml").touch()
+            (root / ".golangci.yml").touch()
+            (root / "Cargo.toml").touch()
+            (root / "go.mod").touch()
+            (root / "Makefile").write_text("check:\n\t@true\n", encoding="utf-8")
+            (root / "tests").mkdir()
+            (root / "tests/example.test.mjs").touch()
+
+            checks, errors = self.checks.discover_checks(root)
+            self.assertEqual(errors, [])
+
+            self.assertEqual(
+                {check["id"] for check in checks},
+                {
+                    "ruff",
+                    "eslint",
+                    "oxlint",
+                    "cargo-clippy",
+                    "cargo-test",
+                    "go-vet",
+                    "go-test",
+                    "golangci-lint",
+                    "node-test",
+                    "make-check",
+                },
+            )
+
+    def test_pyproject_ruff_and_eslint_config_discovery(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "pyproject.toml").write_text(
+                "[tool.ruff]\nline-length = 88\n", encoding="utf-8"
+            )
+            (root / "eslint.config.mjs").touch()
+            checks, _ = self.checks.discover_checks(root)
+            self.assertIn("ruff", {check["id"] for check in checks})
+            self.assertIn("eslint", {check["id"] for check in checks})
+
+    def test_runs_ruff_from_each_nested_config_directory(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            toml_dir = root / "apps/one"
+            pyproject_dir = root / "packages/two"
+            toml_dir.mkdir(parents=True)
+            pyproject_dir.mkdir(parents=True)
+            (toml_dir / "ruff.toml").touch()
+            (pyproject_dir / "pyproject.toml").write_text(
+                "[tool.ruff]\nline-length = 88\n", encoding="utf-8"
+            )
+
+            checks, errors = self.checks.discover_checks(root)
+
+            self.assertEqual(errors, [])
+            self.assertEqual(
+                [check["cwd"] for check in checks if check["id"] == "ruff"],
+                [toml_dir, pyproject_dir],
+            )
+
+    def test_runs_eslint_from_nested_flat_config_directory(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            app_dir = root / "packages/app"
+            app_dir.mkdir(parents=True)
+            (app_dir / "eslint.config.js").touch()
+
+            checks, errors = self.checks.discover_checks(root)
+
+            self.assertEqual(errors, [])
+            self.assertEqual(
+                [check["cwd"] for check in checks if check["id"] == "eslint"],
+                [app_dir],
+            )
+
+    def test_preserves_root_flat_and_legacy_eslint_checks(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "eslint.config.js").touch()
+            checks, _ = self.checks.discover_checks(root)
+            flat_check = next(check for check in checks if check["id"] == "eslint")
+            self.assertEqual(flat_check["cwd"], root)
+            self.assertNotIn("ESLINT_USE_FLAT_CONFIG", flat_check.get("env", {}))
+
+            (root / "eslint.config.js").unlink()
+            (root / ".eslintrc.json").touch()
+            checks, _ = self.checks.discover_checks(root)
+            legacy_check = next(check for check in checks if check["id"] == "eslint")
+            self.assertEqual(legacy_check["cwd"], root)
+            self.assertEqual(
+                legacy_check["env"], {"ESLINT_USE_FLAT_CONFIG": "false"}
+            )
+
+    def test_invalid_utf8_config_files_are_reported(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "pyproject.toml").write_bytes(b"\xff")
+            (root / "Makefile").write_bytes(b"\xff")
+
+            checks, errors = self.checks.discover_checks(root)
+
+            self.assertEqual(checks, [])
+            self.assertEqual(len(errors), 2)
+            self.assertTrue(any("pyproject.toml" in error for error in errors))
+            self.assertTrue(any("Makefile" in error for error in errors))
+
+            summary = root / "summary.md"
+            environment = {
+                "DECLARED_CHECKS_BASELINE": ".github/declared-checks.yml",
+                "DECLARED_CHECKS_BLOCKING": "false",
+                "GITHUB_STEP_SUMMARY": str(summary),
+            }
+            with chdir(root), patch.dict(os.environ, environment), redirect_stderr(
+                io.StringIO()
+            ):
+                self.assertEqual(self.checks.main(), 0)
+                self.assertIn("pyproject.toml", summary.read_text(encoding="utf-8"))
+                os.environ["DECLARED_CHECKS_BLOCKING"] = "true"
+                self.assertEqual(self.checks.main(), 1)
+
+    def test_uses_project_local_eslint_binary(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / ".eslintrc.json").touch()
+            local_bin = root / "node_modules/.bin"
+            local_bin.mkdir(parents=True)
+            eslint = local_bin / "eslint"
+            eslint.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            eslint.chmod(0o755)
+            checks, _ = self.checks.discover_checks(root)
+            check = next(check for check in checks if check["id"] == "eslint")
+
+            with redirect_stdout(io.StringIO()):
+                code, detail = self.checks.run_check(check)
+
+            self.assertEqual(code, 0)
+            self.assertEqual(detail, "")
+
+    def test_paperwm_node_test_requires_no_package_test_script(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "tests").mkdir()
+            (root / "tests/example.test.js").touch()
+            self.assertIn(
+                "node-test",
+                {check["id"] for check in self.checks.discover_checks(root)[0]},
+            )
+            (root / "package.json").write_text(
+                json.dumps({"scripts": {"test": "node --test"}}), encoding="utf-8"
+            )
+            self.assertNotIn(
+                "node-test",
+                {check["id"] for check in self.checks.discover_checks(root)[0]},
+            )
+
+    def test_baseline_and_skip_entries_require_reasons(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "declared-checks.yml"
+            path.write_text(
+                json.dumps(
+                    {
+                        "baseline": {"ruff": "Existing lint debt"},
+                        "skip": {"node-test": "Opt-in integration suite"},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            config = self.checks.load_baseline(path)
+            self.assertEqual(config["baseline"]["ruff"], "Existing lint debt")
+            self.assertEqual(config["skip"]["node-test"], "Opt-in integration suite")
+
+            path.write_text('{"skip": {"ruff": ""}}', encoding="utf-8")
+            with self.assertRaises(ValueError):
+                self.checks.load_baseline(path)
+
+    def test_report_only_and_blocking_modes(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "ruff.toml").touch()
+            summary = root / "summary.md"
+            environment = {
+                "DECLARED_CHECKS_BASELINE": ".github/declared-checks.yml",
+                "DECLARED_CHECKS_BLOCKING": "false",
+                "GITHUB_STEP_SUMMARY": str(summary),
+            }
+            with chdir(root), patch.dict(os.environ, environment), patch.object(
+                self.checks.shutil, "which", return_value=None
+            ), redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                self.assertEqual(self.checks.main(), 0)
+                os.environ["DECLARED_CHECKS_BLOCKING"] = "true"
+                self.assertEqual(self.checks.main(), 1)
+
+            (root / ".github").mkdir()
+            (root / ".github/declared-checks.yml").write_text(
+                json.dumps({"baseline": {"ruff": "Existing lint debt"}}),
+                encoding="utf-8",
+            )
+            with chdir(root), patch.dict(os.environ, environment), patch.object(
+                self.checks.shutil, "which", return_value=None
+            ), redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                self.assertEqual(self.checks.main(), 0)
+
+    def test_baselined_missing_command_still_fails_blocking_mode(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "ruff.toml").touch()
+            (root / ".github").mkdir()
+            (root / ".github/declared-checks.yml").write_text(
+                json.dumps({"baseline": {"ruff": "Existing lint debt"}}),
+                encoding="utf-8",
+            )
+            summary = root / "summary.md"
+            environment = {
+                "DECLARED_CHECKS_BASELINE": ".github/declared-checks.yml",
+                "DECLARED_CHECKS_BLOCKING": "false",
+                "GITHUB_STEP_SUMMARY": str(summary),
+            }
+            with chdir(root), patch.dict(os.environ, environment), patch.object(
+                self.checks.shutil, "which", return_value=None
+            ), redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                self.assertEqual(self.checks.main(), 0)
+                self.assertIn(
+                    "required command not found", summary.read_text(encoding="utf-8")
+                )
+
+                summary.write_text("", encoding="utf-8")
+                os.environ["DECLARED_CHECKS_BLOCKING"] = "true"
+                self.assertEqual(self.checks.main(), 1)
+                self.assertIn(
+                    "required command not found", summary.read_text(encoding="utf-8")
+                )
+
+    def test_launch_error_is_reported_in_report_only_and_blocking_modes(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "ruff.toml").touch()
+            summary = root / "summary.md"
+            environment = {
+                "DECLARED_CHECKS_BASELINE": ".github/declared-checks.yml",
+                "DECLARED_CHECKS_BLOCKING": "false",
+                "GITHUB_STEP_SUMMARY": str(summary),
+            }
+            launch_error = OSError("bad interpreter")
+            with chdir(root), patch.dict(os.environ, environment), patch.object(
+                self.checks.shutil, "which", return_value="/usr/bin/ruff"
+            ), patch.object(
+                self.checks.subprocess, "run", side_effect=launch_error
+            ), redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                self.assertEqual(self.checks.main(), 0)
+                self.assertIn("ruff` failed", summary.read_text(encoding="utf-8"))
+                self.assertIn("bad interpreter", summary.read_text(encoding="utf-8"))
+
+                summary.write_text("", encoding="utf-8")
+                os.environ["DECLARED_CHECKS_BLOCKING"] = "true"
+                self.assertEqual(self.checks.main(), 1)
+                self.assertIn("ruff` failed", summary.read_text(encoding="utf-8"))
+                self.assertIn("bad interpreter", summary.read_text(encoding="utf-8"))
+
+
+if __name__ == "__main__":
+    unittest.main()

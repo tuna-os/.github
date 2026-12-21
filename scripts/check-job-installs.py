@@ -15,6 +15,7 @@ import re
 import shlex
 import sys
 from pathlib import Path
+from urllib.parse import urlsplit
 
 RUN_STEP = re.compile(r"^(\s*)(-\s+)?run\s*:\s*(.*)$")
 PACKAGE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*")
@@ -127,7 +128,7 @@ def _tokens(text):
         r"\1__flake_fragment__",
         text,
     )
-    lexer = shlex.shlex(text, posix=True, punctuation_chars=";&|\n")
+    lexer = shlex.shlex(text, posix=True, punctuation_chars=";&|\n>")
     lexer.whitespace_split = True
     lexer.whitespace = " \t\r"
     lexer.commenters = "#"
@@ -415,34 +416,130 @@ def _shell_command_streams(tokens):
             yield from _shell_command_streams(_tokens(arguments[command_option + 1]))
 
 
+def _curl_output_value(arguments):
+    """Return the value of curl's -o/--output option, attached or separate."""
+    for index, argument in enumerate(arguments):
+        if argument.startswith("--output="):
+            return argument.partition("=")[2]
+        # In a short-option cluster, an earlier option that takes a value
+        # consumes the rest, so an "o" after it is not the output option.
+        cluster = re.fullmatch(r"-[^-AbcCdDeEFHKmoPQrtTuUwxXyYz]*o(.*)", argument)
+        if cluster and cluster.group(1):
+            return cluster.group(1)
+        if cluster or argument == "--output":
+            return arguments[index + 1] if index + 1 < len(arguments) else None
+    return None
+
+
 def _download_target(command, arguments):
     """Return an explicit or inferred destination for curl/wget downloads."""
+    wget_cluster_option = None
+    wget_cluster_value = None
+    if command == "wget":
+        for index, argument in enumerate(arguments):
+            if argument == "--":
+                break
+            if not argument.startswith("-") or argument.startswith("--"):
+                continue
+            cluster = argument[1:]
+            for position, option in enumerate(cluster):
+                if option in {"O", "P"}:
+                    wget_cluster_option = option
+                    wget_cluster_value = (
+                        cluster[position + 1 :]
+                        if position + 1 < len(cluster)
+                        else (
+                            arguments[index + 1]
+                            if index + 1 < len(arguments)
+                            else None
+                        )
+                    )
+                    break
+            if wget_cluster_option:
+                break
+
+    redirect_target = None
     for index, argument in enumerate(arguments):
-        if argument in {">", ">>"}:
+        if argument in {">", ">>", "&>", "&>>"}:
             if index > 0 and arguments[index - 1] == "2":
                 continue
-            return arguments[index + 1] if index + 1 < len(arguments) else None
-        if argument.startswith(">") and len(argument) > 1:
-            return argument.lstrip(">")
-        if command == "curl" and argument in {"-o", "--output"}:
-            return arguments[index + 1] if index + 1 < len(arguments) else None
+            redirect_target = (
+                arguments[index + 1] if index + 1 < len(arguments) else None
+            )
+    if command == "curl":
+        output = _curl_output_value(arguments)
+        if output is not None:
+            return output if output != "-" else redirect_target
+    if command == "wget" and redirect_target:
+        writes_to_stdout = any(
+            (
+                argument == "-O"
+                and index + 1 < len(arguments)
+                and arguments[index + 1] == "-"
+            )
+            or (argument.startswith("-O") and argument[2:] == "-")
+            or (
+                argument == "--output-document"
+                and index + 1 < len(arguments)
+                and arguments[index + 1] == "-"
+            )
+            or argument == "--output-document=-"
+            for index, argument in enumerate(arguments)
+        )
+        writes_to_stdout = writes_to_stdout or (
+            wget_cluster_option == "O" and wget_cluster_value == "-"
+        )
+        if writes_to_stdout:
+            return redirect_target
+    for index, argument in enumerate(arguments):
         if command == "wget" and argument in {"-O", "--output-document"}:
-            return arguments[index + 1] if index + 1 < len(arguments) else None
-        if argument.startswith("--output=") or argument.startswith("--output-document="):
-            return argument.partition("=")[2]
-        if command == "curl" and argument.startswith("-") and not argument.startswith("--"):
-            output_option = argument.find("o", 1)
-            if output_option != -1:
-                attached_target = argument[output_option + 1 :]
-                return attached_target or (
-                    arguments[index + 1] if index + 1 < len(arguments) else None
-                )
-    if any(argument == "-O" for argument in arguments):
+            target = arguments[index + 1] if index + 1 < len(arguments) else None
+            return target if target != "-" else None
+        if command == "wget" and argument.startswith("--output-document="):
+            target = argument.partition("=")[2]
+            return target if target != "-" else None
+    if command == "wget" and wget_cluster_option == "O":
+        return (
+            wget_cluster_value
+            if wget_cluster_value is not None and wget_cluster_value != "-"
+            else None
+        )
+    if command == "curl" and any(argument == "-O" for argument in arguments):
         url = next(
             (argument for argument in arguments if argument.startswith(("http://", "https://"))),
             None,
         )
         return Path(url.split("?", 1)[0]).name if url else None
+    if command == "wget":
+        # -P/--directory-prefix (including short-option clusters) and
+        # --content-disposition can change the name, so inference skips them.
+        has_directory_prefix = any(
+            argument == "-P"
+            or argument == "--directory-prefix"
+            or argument.startswith("--directory-prefix=")
+            for argument in arguments
+        ) or wget_cluster_option == "P"
+        has_output_option = any(
+            argument == "-O"
+            or argument == "--output-document"
+            or argument.startswith("--output-document=")
+            for argument in arguments
+        ) or wget_cluster_option == "O"
+        if (
+            not redirect_target
+            and not has_directory_prefix
+            and not has_output_option
+            and "--content-disposition" not in arguments
+        ):
+            urls = [
+                argument
+                for argument in arguments
+                if argument.startswith(("http://", "https://"))
+            ]
+            if len(urls) == 1:
+                return Path(urlsplit(urls[0]).path).name
+    if command == "curl":
+        return redirect_target
     return None
 
 
@@ -529,7 +626,7 @@ def _executes_downloaded_file(segments, download_index, target):
             operands = paths[1:] if paths[:1] == ["--"] else paths
             if operands[:1] == [normalized_target]:
                 return index
-        if command == target or command == f"./{normalized_target}":
+        if command.removeprefix("./") == normalized_target:
             return index
     return None
 
@@ -563,8 +660,9 @@ def _downloaded_code_execution_indices(tokens):
         ):
             executions.add(index)
 
-        if following_operator == "|" and command in {"curl", "wget"}:
+        if following_operator == "|" and command in {"curl", "wget", "cat"}:
             pipeline_index = index + 1
+            pipes_to_interpreter = False
             while pipeline_index < len(segments):
                 previous_operator = segments[pipeline_index - 1][1]
                 if previous_operator != "|":
@@ -586,9 +684,32 @@ def _downloaded_code_execution_indices(tokens):
                         "ruby",
                     }
                 ):
-                    executions.add(index)
+                    pipes_to_interpreter = True
                     break
                 pipeline_index += 1
+            if pipes_to_interpreter and command in {"curl", "wget"}:
+                executions.add(index)
+            elif pipes_to_interpreter:
+                for download_index, (download_segment, _) in enumerate(
+                    segments[:index]
+                ):
+                    download_start = _command_start(download_segment)
+                    if download_start >= len(download_segment):
+                        continue
+                    download_command = download_segment[download_start]
+                    if download_command not in {"curl", "wget"}:
+                        continue
+                    target = _download_target(
+                        download_command, download_segment[download_start + 1 :]
+                    )
+                    if target and any(
+                        argument.removeprefix("./") == target.removeprefix("./")
+                        for argument in arguments
+                    ) and not _downloaded_file_is_verified(
+                        segments, download_index, index, target
+                    ):
+                        executions.add(index)
+                        break
 
         if command in {"curl", "wget"}:
             target = _download_target(command, arguments)

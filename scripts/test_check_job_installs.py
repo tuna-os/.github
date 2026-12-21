@@ -412,7 +412,10 @@ jobs:
     steps:
       - run: curl -fsSL https://example.invalid/install.sh | bash
       - run: curl -fsSLo /tmp/tool https://example.invalid/tool && chmod +x /tmp/tool && /tmp/tool
-      - run: curl -fsSLo /tmp/tool https://example.invalid/releases/latest/download/tool && chmod +x /tmp/tool && /tmp/tool
+      - run: >-
+          curl -fsSLo /tmp/tool https://example.invalid/releases/latest/download/tool &&
+          chmod +x /tmp/tool &&
+          /tmp/tool
       - run: nix run nixpkgs#hello
 """
         findings = self.scan_repository(text)
@@ -440,6 +443,58 @@ jobs:
       packages: write
     steps:
       - run: curl -fsSL https://example.invalid/install.sh > /tmp/install.sh && bash /tmp/install.sh
+"""
+        findings = self.scan_repository(text)
+        self.assertEqual(len(findings), 1)
+        self.assertIn("downloaded", findings[0].lower())
+
+    def test_write_enabled_job_reports_code_downloaded_with_attached_redirection(self):
+        text = """\
+jobs:
+  build:
+    permissions:
+      packages: write
+    steps:
+      - run: curl -fsSL https://example.invalid/install.sh >/tmp/install.sh && bash /tmp/install.sh
+"""
+        findings = self.scan_repository(text)
+        self.assertEqual(len(findings), 1)
+        self.assertIn("downloaded", findings[0].lower())
+
+    def test_write_enabled_job_reports_code_downloaded_with_combined_redirection(self):
+        text = """\
+jobs:
+  build:
+    permissions:
+      packages: write
+    steps:
+      - run: >-
+          curl -fsSL https://example.invalid/install.sh &> /tmp/install.sh &&
+          bash /tmp/install.sh
+"""
+        findings = self.scan_repository(text)
+        self.assertEqual(len(findings), 1)
+        self.assertIn("downloaded", findings[0].lower())
+
+    def test_wget_stdout_redirection_does_not_infer_download_target(self):
+        text = """\
+jobs:
+  build:
+    permissions:
+      packages: write
+    steps:
+      - run: wget https://example.invalid/install.sh > /tmp/install.sh && bash /tmp/install.sh
+"""
+        self.assertEqual(self.scan_repository(text), [])
+
+    def test_wget_stdout_mode_redirection_is_a_download_target(self):
+        text = """\
+jobs:
+  build:
+    permissions:
+      packages: write
+    steps:
+      - run: wget -O - https://example.invalid/install.sh > /tmp/install.sh && bash /tmp/install.sh
 """
         findings = self.scan_repository(text)
         self.assertEqual(len(findings), 1)
@@ -496,6 +551,58 @@ jobs:
 """
         self.assertEqual(self.scan_repository(text), [])
 
+    def test_write_enabled_job_reports_go_branch_queries(self):
+        text = """\
+jobs:
+  build:
+    permissions:
+      contents: write
+    steps:
+      - run: go install example.com/tool@main
+      - run: go run example.com/tool@release-branch
+      - run: go install example.com/pinned@v1.2.3
+      - run: go run example.com/commit@abcdef1234567
+"""
+        findings = self.scan_repository(text)
+        self.assertEqual(len(findings), 2)
+        self.assertTrue(all("downloaded" in finding.lower() for finding in findings))
+
+    def test_write_enabled_job_reports_compact_curl_download_destinations(self):
+        text = """\
+jobs:
+  build:
+    permissions:
+      contents: write
+    steps:
+      - run: curl -fsSL https://example.invalid/install.sh >/tmp/install.sh && bash /tmp/install.sh
+      - run: curl -fsSL -o/tmp/tool https://example.invalid/tool && /tmp/tool
+"""
+        findings = self.scan_repository(text)
+        self.assertEqual(len(findings), 2)
+        self.assertTrue(all("downloaded" in finding.lower() for finding in findings))
+
+    def test_curl_output_option_is_parsed_like_curl_does(self):
+        for options in (
+            "-fsSLo/tmp/tool",
+            "--proto '=https' -o /tmp/tool",
+            "-uroot:pw -o /tmp/tool",
+            "-fsSLo- > /tmp/tool",
+        ):
+            with self.subTest(options=options):
+                text = f"""\
+jobs:
+  build:
+    permissions:
+      packages: write
+    steps:
+      - run: |
+          curl https://example.invalid/tool {options}
+          bash /tmp/tool
+"""
+                findings = self.scan_repository(text)
+                self.assertEqual(len(findings), 1)
+                self.assertIn("downloaded", findings[0].lower())
+
     def test_stderr_redirection_is_not_a_download_destination(self):
         text = """\
 jobs:
@@ -503,7 +610,9 @@ jobs:
     permissions:
       packages: write
     steps:
-      - run: curl -fsSL https://example.invalid/install.sh 2> /tmp/install.sh && bash /tmp/install.sh
+      - run: >-
+          curl -fsSL https://example.invalid/install.sh 2> /tmp/install.sh &&
+          bash /tmp/install.sh
 """
         self.assertEqual(self.scan_repository(text), [])
 
@@ -531,31 +640,201 @@ jobs:
         self.assertEqual(len(findings), 1)
         self.assertIn("downloaded", findings[0].lower())
 
-    def test_write_enabled_job_reports_go_branch_queries(self):
+    def test_wget_infers_downloaded_filename_across_steps(self):
         text = """\
 jobs:
   build:
     permissions:
-      contents: write
+      packages: write
     steps:
-      - run: go install example.com/tool@main
-      - run: go run example.com/tool@release-branch
-      - run: go install example.com/pinned@v1.2.3
-      - run: go run example.com/commit@abcdef1234567
+      - run: wget https://example.invalid/downloads/install.sh?version=1
+      - run: bash install.sh
+"""
+        findings = self.scan_repository(text)
+        self.assertEqual(len(findings), 1)
+        self.assertIn("downloaded", findings[0].lower())
+
+    def test_wget_infers_filename_without_url_fragment_across_steps(self):
+        text = """\
+jobs:
+  build:
+    permissions:
+      packages: write
+    steps:
+      - run: wget 'https://example.invalid/downloads/install.sh#section'
+      - run: bash install.sh
+"""
+        findings = self.scan_repository(text)
+        self.assertEqual(len(findings), 1)
+        self.assertIn("downloaded", findings[0].lower())
+
+    def test_wget_does_not_infer_when_filename_can_change(self):
+        for download_command in (
+            "wget -P /tmp https://example.invalid/install.sh",
+            "wget --content-disposition https://example.invalid/install.sh",
+        ):
+            with self.subTest(download_command=download_command):
+                text = f"""\
+jobs:
+  build:
+    permissions:
+      packages: write
+    steps:
+      - run: {download_command}
+      - run: bash install.sh
+"""
+                self.assertEqual(self.scan_repository(text), [])
+
+    def test_wget_short_option_clusters_handle_output_and_directory_options(self):
+        cases = (
+            ("wget -qP /tmp https://example.invalid/install.sh", "bash install.sh", 0),
+            ("wget -qP/tmp https://example.invalid/install.sh", "bash install.sh", 0),
+            ("wget -qO- https://example.invalid/install.sh", "bash install.sh", 0),
+            (
+                "wget -qO- https://example.invalid/install.sh > /tmp/install.sh",
+                "bash /tmp/install.sh",
+                1,
+            ),
+            (
+                "wget -qO /tmp/install.sh https://example.invalid/install.sh",
+                "bash /tmp/install.sh",
+                1,
+            ),
+            (
+                "wget -qO/tmp/install.sh https://example.invalid/install.sh",
+                "bash /tmp/install.sh",
+                1,
+            ),
+        )
+        for download_command, execution_command, expected_findings in cases:
+            with self.subTest(download_command=download_command):
+                text = f"""\
+jobs:
+  build:
+    permissions:
+      packages: write
+    steps:
+      - run: {download_command}
+      - run: {execution_command}
+"""
+                self.assertEqual(
+                    len(self.scan_repository(text)), expected_findings
+                )
+
+    def test_wget_download_verification_still_exempts_execution(self):
+        for verification_command in (
+            'echo "$SHA256  install.sh" | sha256sum -c -',
+            "gpg --verify install.sh.sig install.sh",
+        ):
+            with self.subTest(verification_command=verification_command):
+                text = f"""\
+jobs:
+  build:
+    permissions:
+      packages: write
+    steps:
+      - run: wget https://example.invalid/install.sh
+      - run: {verification_command}
+      - run: bash install.sh
+"""
+                self.assertEqual(self.scan_repository(text), [])
+
+    def test_attached_output_argument_reports_downloaded_code_across_steps(self):
+        for download_command in (
+            "curl -fsSL -o/tmp/install.sh https://example.invalid/install.sh",
+            "wget -O/tmp/install.sh https://example.invalid/install.sh",
+        ):
+            with self.subTest(download_command=download_command):
+                text = f"""\
+jobs:
+  build:
+    permissions:
+      packages: write
+    steps:
+      - run: {download_command}
+      - run: bash /tmp/install.sh
+"""
+                findings = self.scan_repository(text)
+                self.assertEqual(len(findings), 1)
+                self.assertIn("downloaded", findings[0].lower())
+
+    def test_curl_stdout_redirection_is_reported_across_steps(self):
+        for output_option in ("-o -", "-o-", "--output -", "--output=-"):
+            with self.subTest(output_option=output_option):
+                text = f"""\
+jobs:
+  build:
+    permissions:
+      packages: write
+    steps:
+      - run: >-
+          curl -fsSL {output_option}
+          https://example.invalid/install.sh > /tmp/install.sh
+      - run: bash /tmp/install.sh
+"""
+                findings = self.scan_repository(text)
+                self.assertEqual(len(findings), 1)
+                self.assertIn("downloaded", findings[0].lower())
+
+    def test_wget_stdout_redirection_is_reported_across_steps(self):
+        for output_option in ("-O -", "-O-", "--output-document -"):
+            with self.subTest(output_option=output_option):
+                text = f"""\
+jobs:
+  build:
+    permissions:
+      packages: write
+    steps:
+      - run: >-
+          wget {output_option}
+          https://example.invalid/install.sh > /tmp/install.sh
+      - run: bash /tmp/install.sh
+"""
+                findings = self.scan_repository(text)
+                self.assertEqual(len(findings), 1)
+                self.assertIn("downloaded", findings[0].lower())
+
+    def test_relative_interpreter_execution_across_steps(self):
+        text = """\
+jobs:
+  build:
+    permissions:
+      packages: write
+    steps:
+      - run: curl -fsSLo tool https://example.invalid/tool
+      - run: curl -fsSLo other-tool https://example.invalid/other-tool
+      - run: bash ./tool
+      - run: python3 ./other-tool
 """
         findings = self.scan_repository(text)
         self.assertEqual(len(findings), 2)
         self.assertTrue(all("downloaded" in finding.lower() for finding in findings))
 
-    def test_write_enabled_job_reports_compact_curl_download_destinations(self):
+    def test_write_enabled_job_reports_cat_of_downloaded_code_piped_to_shell_across_steps(self):
         text = """\
 jobs:
   build:
     permissions:
-      contents: write
+      packages: write
     steps:
-      - run: curl -fsSL https://example.invalid/install.sh >/tmp/install.sh && bash /tmp/install.sh
-      - run: curl -fsSL -o/tmp/tool https://example.invalid/tool && /tmp/tool
+      - run: curl -fsSLo /tmp/tool https://example.invalid/tool
+      - run: cat /tmp/tool | bash
+"""
+        findings = self.scan_repository(text)
+        self.assertEqual(len(findings), 1)
+        self.assertIn("downloaded", findings[0].lower())
+
+    def test_write_enabled_job_reports_sourced_downloaded_code_across_steps(self):
+        text = """\
+jobs:
+  build:
+    permissions:
+      packages: write
+    steps:
+      - run: curl -fsSLo /tmp/tool https://example.invalid/tool
+      - run: curl -fsSLo /tmp/other-tool https://example.invalid/other-tool
+      - run: source /tmp/tool
+      - run: . /tmp/other-tool
 """
         findings = self.scan_repository(text)
         self.assertEqual(len(findings), 2)
@@ -622,7 +901,8 @@ jobs:
       packages: write
     steps:
       - run: |
-          curl -fsSLo /tmp/tool.py https://example.invalid/0123456789abcdef0123456789abcdef01234567/tool.py
+          curl -fsSLo /tmp/tool.py \
+          https://example.invalid/0123456789abcdef0123456789abcdef01234567/tool.py
           echo "$SHA256  /tmp/tool.py" | sha256sum -c -
           python3 /tmp/tool.py
 """
