@@ -445,6 +445,57 @@ jobs:
         self.assertEqual(len(findings), 1)
         self.assertIn("downloaded", findings[0].lower())
 
+    def test_write_enabled_job_reports_sourced_downloads(self):
+        for execution in (
+            "source /tmp/tool",
+            ". /tmp/tool",
+            "source -- /tmp/tool",
+            "bash -c '. /tmp/tool'",
+        ):
+            with self.subTest(execution=execution):
+                text = f"""\
+jobs:
+  build:
+    permissions:
+      packages: write
+    steps:
+      - run: curl -fsSL -o /tmp/tool https://example.invalid/tool && {execution}
+"""
+                findings = self.scan_repository(text)
+                self.assertEqual(len(findings), 1)
+                self.assertIn("downloaded", findings[0].lower())
+
+    def test_relative_download_path_spelling_does_not_hide_execution(self):
+        for execution in ("source ./tool", ". ./tool", "bash ./tool"):
+            with self.subTest(execution=execution):
+                text = f"""\
+jobs:
+  build:
+    permissions:
+      packages: write
+    steps:
+      - run: curl -fsSL -o tool https://example.invalid/tool
+      - run: {execution}
+"""
+                findings = self.scan_repository(text)
+                self.assertEqual(len(findings), 1)
+                self.assertIn("ci.yml:7:", findings[0])
+
+    def test_sourcing_verified_or_unrelated_files_is_clean(self):
+        text = """\
+jobs:
+  build:
+    permissions:
+      packages: write
+    steps:
+      - run: |
+          curl -fsSL -o /tmp/tool https://example.invalid/tool
+          source ./local.sh /tmp/tool
+          echo "$SHA256  /tmp/tool" | sha256sum -c -
+          source /tmp/tool
+"""
+        self.assertEqual(self.scan_repository(text), [])
+
     def test_stderr_redirection_is_not_a_download_destination(self):
         text = """\
 jobs:

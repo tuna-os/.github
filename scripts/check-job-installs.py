@@ -513,6 +513,7 @@ def _executes_downloaded_file(segments, download_index, target):
         "sh",
         "zsh",
     }
+    normalized_target = target.removeprefix("./")
     remaining = segments[download_index + 1 :]
     for index, (segment, _) in enumerate(remaining, download_index + 1):
         start = _command_start(segment)
@@ -520,9 +521,15 @@ def _executes_downloaded_file(segments, download_index, target):
             continue
         command = segment[start]
         arguments = segment[start + 1 :]
-        if command in interpreters and target in arguments:
+        paths = [argument.removeprefix("./") for argument in arguments]
+        if command in interpreters and normalized_target in paths:
             return index
-        if command == target or command == f"./{target.removeprefix('./')}":
+        if command in {"source", "."}:
+            # Only the first operand is sourced; the rest are its arguments.
+            operands = paths[1:] if paths[:1] == ["--"] else paths
+            if operands[:1] == [normalized_target]:
+                return index
+        if command == target or command == f"./{normalized_target}":
             return index
     return None
 
