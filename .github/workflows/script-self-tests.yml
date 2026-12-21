@@ -43,6 +43,7 @@ jobs:
             scripts/test-release-verification.py \
             scripts/test-renovate-automerge-policy.py \
             scripts/test-roadmap-index.py \
+            scripts/test_check_image_digest_pins.py \
             scripts/test_check_workflow_action_pins.py \
             scripts/test_check_workflow_path_filters.py \
             scripts/test_check_closing_keywords.py \

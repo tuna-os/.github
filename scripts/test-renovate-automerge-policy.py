@@ -15,6 +15,7 @@ from __future__ import annotations
 import fnmatch
 import importlib.util
 import pathlib
+import re
 import sys
 
 _src = pathlib.Path(__file__).with_name("check-renovate-automerge-policy.py")
@@ -136,6 +137,80 @@ def main() -> int:
     preset = json.loads((repo_root / "default.json").read_text(encoding="utf-8"))
     if not policy.check(preset):
         failures.append("  - default.json (the shared preset) no longer automerges major updates; change this test if that is intended")
+
+    digest_managers = [
+        manager
+        for manager in preset.get("customManagers", [])
+        if manager.get("customType") == "regex"
+        and manager.get("datasourceTemplate") == "docker"
+    ]
+    if len(digest_managers) != 1:
+        failures.append(
+            "  - default.json must define one regex custom manager for Docker image digests"
+        )
+    elif not all(
+        required in "\n".join(digest_managers[0].get("matchStrings", []))
+        for required in ("depName", "currentDigest")
+    ):
+        failures.append(
+            "  - default.json image digest manager must extract depName and currentDigest"
+        )
+    else:
+        manager = digest_managers[0]
+        short_name = "bst2"
+        image_digest = "sha256:" + "a" * 64
+        matching = []
+        for match_string in manager.get("matchStrings", []):
+            python_pattern = re.sub(
+                r"\(\?<([A-Za-z][A-Za-z0-9_]*)>",
+                r"(?P<\1>",
+                match_string,
+            )
+            match = re.search(
+                python_pattern,
+                f"image: {short_name}@{image_digest}",
+                flags=re.MULTILINE,
+            )
+            if match:
+                matching.append(match.groupdict())
+        expected_name = "dockerHubLibraryImage"
+        if not any(
+            captures.get(expected_name) == short_name
+            and captures.get("currentDigest") == image_digest
+            for captures in matching
+        ):
+            failures.append(
+                "  - default.json image digest manager does not match and capture "
+                "an unqualified Docker Hub image such as bst2@sha256:<64 hex>"
+            )
+        template = manager.get("depNameTemplate", "")
+        if (
+            f"docker.io/library/{{{{{{{expected_name}}}}}}}" not in template
+            or "{{{depName}}}" not in template
+        ):
+            failures.append(
+                "  - default.json image digest manager must normalize Docker Hub "
+                "short names to docker.io/library/<name>"
+            )
+
+    digest_rules = [
+        rule
+        for rule in preset.get("packageRules", [])
+        if rule.get("matchManagers") == ["custom.regex"]
+        and rule.get("matchUpdateTypes") == ["digest"]
+    ]
+    if len(digest_rules) != 1:
+        failures.append(
+            "  - default.json must have one custom-regex digest rule that disables automerge"
+        )
+    else:
+        rule = digest_rules[0]
+        if rule.get("automerge") is not False:
+            failures.append("  - custom-regex image digest updates must not automerge")
+        if "minimumReleaseAge" not in rule or rule["minimumReleaseAge"] is not None:
+            failures.append(
+                "  - custom-regex image digest updates must set minimumReleaseAge to null"
+            )
 
     go_line_rule = {
         "description": "Keep the go line of go.mod on the current patch release. setup-go installs exactly this version for release builds.",
