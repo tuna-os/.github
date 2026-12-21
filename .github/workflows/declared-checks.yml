@@ -117,27 +117,29 @@ jobs:
               for directory in sorted(ruff_dirs):
                   add("ruff", ["ruff", "check"], directory)
 
-              eslint_configs = (
-                  project_files(root, ".eslintrc*")
-                  + project_files(root, "eslint.config.*")
-              )
-              if eslint_configs:
+              eslint_configs = project_files(root, ".eslintrc*")
+              flat_configs = project_files(root, "eslint.config.*")
+              if eslint_configs or flat_configs:
                   local_bins = {root / "node_modules/.bin"}
                   local_bins.update(
-                      path.parent / "node_modules/.bin" for path in eslint_configs
+                      path.parent / "node_modules/.bin"
+                      for path in eslint_configs + flat_configs
                   )
-                  has_flat_config = any(
-                      path.name.startswith("eslint.config.") for path in eslint_configs
-                  )
-                  env = {}
-                  if not has_flat_config:
-                      env["ESLINT_USE_FLAT_CONFIG"] = "false"
-                  add(
-                      "eslint",
-                      ["eslint", "."],
-                      local_bins=sorted(local_bins),
-                      env=env,
-                  )
+                  if flat_configs:
+                      for directory in sorted({path.parent for path in flat_configs}):
+                          add(
+                              "eslint",
+                              ["eslint", "."],
+                              directory,
+                              local_bins=sorted(local_bins),
+                          )
+                  else:
+                      add(
+                          "eslint",
+                          ["eslint", "."],
+                          local_bins=sorted(local_bins),
+                          env={"ESLINT_USE_FLAT_CONFIG": "false"},
+                      )
               if project_files(root, ".oxlintrc.json"):
                   add("oxlint", ["oxlint", "."])
 
