@@ -126,6 +126,19 @@ class TestCheckDirectory(unittest.TestCase):
             )
             self.assertEqual(check.check_directory(root), [])
 
+    def test_checks_unqualified_images_after_compose_commands(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            justfile = root / "Justfile"
+            justfile.write_text("run:\n  docker compose run --rm alpine:latest\n")
+
+            violations = check.check_directory(root)
+            self.assertEqual(len(violations), 1)
+            self.assertIn("alpine:latest", violations[0])
+
+            justfile.write_text(f"run:\n  docker compose run --rm alpine@{DIGEST}\n")
+            self.assertEqual(check.check_directory(root), [])
+
     def test_skips_container_cli_option_values_before_registry_image(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

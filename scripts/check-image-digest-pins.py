@@ -159,17 +159,17 @@ def _check_file(path: Path, root: Path) -> list[str]:
                         image = _first_container_cli_image(reference_line)
                         reference_line = image or ""
                         allow_unqualified_command = image is not None
-                    if verb in {"buildx", "container", "image", "manifest"}:
+                    if verb in {"buildx", "compose", "container", "image", "manifest"}:
                         subcommand_match = re.match(r"\s*\S+", reference_line)
                         if subcommand_match:
                             subcommand = subcommand_match.group().strip().lower()
                             reference_line = reference_line[subcommand_match.end() :]
-                            if verb in {"container", "image"} and subcommand in {
-                                "create",
-                                "from",
-                                "pull",
-                                "run",
-                            }:
+                            if (
+                                verb == "compose" and subcommand == "run"
+                            ) or (
+                                verb in {"container", "image"}
+                                and subcommand in {"create", "from", "pull", "run"}
+                            ):
                                 image = _first_container_cli_image(reference_line)
                                 reference_line = image or ""
                                 allow_unqualified_command = image is not None
