@@ -405,6 +405,30 @@ jobs:
         self.assertEqual(len(findings), 1)
         self.assertIn("downloaded", findings[0].lower())
 
+    def test_write_enabled_job_reports_code_downloaded_with_redirection(self):
+        text = """\
+jobs:
+  build:
+    permissions:
+      packages: write
+    steps:
+      - run: curl -fsSL https://example.invalid/install.sh > /tmp/install.sh && bash /tmp/install.sh
+"""
+        findings = self.scan_repository(text)
+        self.assertEqual(len(findings), 1)
+        self.assertIn("downloaded", findings[0].lower())
+
+    def test_stderr_redirection_is_not_a_download_destination(self):
+        text = """\
+jobs:
+  build:
+    permissions:
+      packages: write
+    steps:
+      - run: curl -fsSL https://example.invalid/install.sh 2> /tmp/install.sh && bash /tmp/install.sh
+"""
+        self.assertEqual(self.scan_repository(text), [])
+
     def test_downloaded_code_scanner_ignores_unprivileged_jobs(self):
         text = """\
 jobs:

@@ -371,6 +371,10 @@ def _shell_command_streams(tokens):
 def _download_target(command, arguments):
     """Return an explicit or inferred destination for curl/wget downloads."""
     for index, argument in enumerate(arguments):
+        if argument in {">", ">>"}:
+            if index > 0 and arguments[index - 1] == "2":
+                continue
+            return arguments[index + 1] if index + 1 < len(arguments) else None
         if command == "curl" and argument in {"-o", "--output"}:
             return arguments[index + 1] if index + 1 < len(arguments) else None
         if command == "wget" and argument in {"-O", "--output-document"}:
