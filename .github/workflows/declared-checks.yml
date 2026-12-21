@@ -265,6 +265,11 @@ jobs:
                   code, detail = run_check(check)
                   if code == 0:
                       rows.append(f"✅ `{check_id}` passed (`{' '.join(check['command'])}`)")
+                  elif detail:
+                      failed = True
+                      rows.append(
+                          f"❌ `{check_id}` failed with exit code {code}: {detail}"
+                      )
                   elif check_id in baseline["baseline"]:
                       rows.append(
                           f"⚠️ `{check_id}` has baselined debt "

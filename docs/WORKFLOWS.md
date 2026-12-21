@@ -124,6 +124,7 @@ top-level `make check` target. Results are written to the job summary.
 **Baseline format.** The file is JSON, which is also valid YAML, and needs no
 extra parser dependency. `baseline` names checks whose failures are known
 debt; they still run and appear in the report but do not fail a blocking run.
+Baselines never cover checks whose tool is missing or fails to launch.
 `skip` names opt-in suites that should not run. Every value must explain the
 reason. Supported IDs are `ruff`, `eslint`, `oxlint`, `cargo-clippy`,
 `cargo-test`, `go-vet`, `go-test`, `golangci-lint`, `node-test`, and

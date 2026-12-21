@@ -204,6 +204,36 @@ class DeclaredChecksTests(unittest.TestCase):
             ), redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
                 self.assertEqual(self.checks.main(), 0)
 
+    def test_baselined_missing_command_still_fails_blocking_mode(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "ruff.toml").touch()
+            (root / ".github").mkdir()
+            (root / ".github/declared-checks.yml").write_text(
+                json.dumps({"baseline": {"ruff": "Existing lint debt"}}),
+                encoding="utf-8",
+            )
+            summary = root / "summary.md"
+            environment = {
+                "DECLARED_CHECKS_BASELINE": ".github/declared-checks.yml",
+                "DECLARED_CHECKS_BLOCKING": "false",
+                "GITHUB_STEP_SUMMARY": str(summary),
+            }
+            with chdir(root), patch.dict(os.environ, environment), patch.object(
+                self.checks.shutil, "which", return_value=None
+            ), redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                self.assertEqual(self.checks.main(), 0)
+                self.assertIn(
+                    "required command not found", summary.read_text(encoding="utf-8")
+                )
+
+                summary.write_text("", encoding="utf-8")
+                os.environ["DECLARED_CHECKS_BLOCKING"] = "true"
+                self.assertEqual(self.checks.main(), 1)
+                self.assertIn(
+                    "required command not found", summary.read_text(encoding="utf-8")
+                )
+
     def test_launch_error_is_reported_in_report_only_and_blocking_modes(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
