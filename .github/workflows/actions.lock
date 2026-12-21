@@ -24,6 +24,8 @@ workflows:
         - 'actions/download-artifact@v8.0.2'
         - 'actions/upload-artifact@v7.0.2'
         - 'flatpak/flatpak-github-actions@v6.8'
+    '.github/workflows/publishing-workflow-ruleset-check.yml':
+        - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
     '.github/workflows/release-verification-test.yml':
         - 'actions/checkout@v7.0.1'
     '.github/workflows/renovate-policy-check.yml':
