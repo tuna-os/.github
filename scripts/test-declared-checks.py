@@ -122,6 +122,39 @@ class DeclaredChecksTests(unittest.TestCase):
                 [toml_dir, pyproject_dir],
             )
 
+    def test_runs_eslint_from_nested_flat_config_directory(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            app_dir = root / "packages/app"
+            app_dir.mkdir(parents=True)
+            (app_dir / "eslint.config.js").touch()
+
+            checks, errors = self.checks.discover_checks(root)
+
+            self.assertEqual(errors, [])
+            self.assertEqual(
+                [check["cwd"] for check in checks if check["id"] == "eslint"],
+                [app_dir],
+            )
+
+    def test_preserves_root_flat_and_legacy_eslint_checks(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "eslint.config.js").touch()
+            checks, _ = self.checks.discover_checks(root)
+            flat_check = next(check for check in checks if check["id"] == "eslint")
+            self.assertEqual(flat_check["cwd"], root)
+            self.assertNotIn("ESLINT_USE_FLAT_CONFIG", flat_check.get("env", {}))
+
+            (root / "eslint.config.js").unlink()
+            (root / ".eslintrc.json").touch()
+            checks, _ = self.checks.discover_checks(root)
+            legacy_check = next(check for check in checks if check["id"] == "eslint")
+            self.assertEqual(legacy_check["cwd"], root)
+            self.assertEqual(
+                legacy_check["env"], {"ESLINT_USE_FLAT_CONFIG": "false"}
+            )
+
     def test_invalid_utf8_config_files_are_reported(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
