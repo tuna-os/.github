@@ -412,7 +412,10 @@ jobs:
     steps:
       - run: curl -fsSL https://example.invalid/install.sh | bash
       - run: curl -fsSLo /tmp/tool https://example.invalid/tool && chmod +x /tmp/tool && /tmp/tool
-      - run: curl -fsSLo /tmp/tool https://example.invalid/releases/latest/download/tool && chmod +x /tmp/tool && /tmp/tool
+      - run: >-
+          curl -fsSLo /tmp/tool https://example.invalid/releases/latest/download/tool &&
+          chmod +x /tmp/tool &&
+          /tmp/tool
       - run: nix run nixpkgs#hello
 """
         findings = self.scan_repository(text)
@@ -465,7 +468,9 @@ jobs:
     permissions:
       packages: write
     steps:
-      - run: curl -fsSL https://example.invalid/install.sh &> /tmp/install.sh && bash /tmp/install.sh
+      - run: >-
+          curl -fsSL https://example.invalid/install.sh &> /tmp/install.sh &&
+          bash /tmp/install.sh
 """
         findings = self.scan_repository(text)
         self.assertEqual(len(findings), 1)
@@ -502,7 +507,9 @@ jobs:
     permissions:
       packages: write
     steps:
-      - run: curl -fsSL https://example.invalid/install.sh 2> /tmp/install.sh && bash /tmp/install.sh
+      - run: >-
+          curl -fsSL https://example.invalid/install.sh 2> /tmp/install.sh &&
+          bash /tmp/install.sh
 """
         self.assertEqual(self.scan_repository(text), [])
 
@@ -530,8 +537,27 @@ jobs:
         self.assertEqual(len(findings), 1)
         self.assertIn("downloaded", findings[0].lower())
 
+    def test_attached_output_argument_reports_downloaded_code_across_steps(self):
+        for download_command in (
+            "curl -fsSL -o/tmp/install.sh https://example.invalid/install.sh",
+            "wget -O/tmp/install.sh https://example.invalid/install.sh",
+        ):
+            with self.subTest(download_command=download_command):
+                text = f"""\
+jobs:
+  build:
+    permissions:
+      packages: write
+    steps:
+      - run: {download_command}
+      - run: bash /tmp/install.sh
+"""
+                findings = self.scan_repository(text)
+                self.assertEqual(len(findings), 1)
+                self.assertIn("downloaded", findings[0].lower())
+
     def test_curl_stdout_redirection_is_reported_across_steps(self):
-        for output_option in ("-o -", "--output -", "--output=-"):
+        for output_option in ("-o -", "-o-", "--output -", "--output=-"):
             with self.subTest(output_option=output_option):
                 text = f"""\
 jobs:
@@ -549,7 +575,7 @@ jobs:
                 self.assertIn("downloaded", findings[0].lower())
 
     def test_wget_stdout_redirection_is_reported_across_steps(self):
-        for output_option in ("-O -", "--output-document -"):
+        for output_option in ("-O -", "-O-", "--output-document -"):
             with self.subTest(output_option=output_option):
                 text = f"""\
 jobs:
@@ -673,7 +699,8 @@ jobs:
       packages: write
     steps:
       - run: |
-          curl -fsSLo /tmp/tool.py https://example.invalid/0123456789abcdef0123456789abcdef01234567/tool.py
+          curl -fsSLo /tmp/tool.py \
+          https://example.invalid/0123456789abcdef0123456789abcdef01234567/tool.py
           echo "$SHA256  /tmp/tool.py" | sha256sum -c -
           python3 /tmp/tool.py
 """
