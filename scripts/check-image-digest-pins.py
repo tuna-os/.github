@@ -44,6 +44,16 @@ CONTAINER_COMMAND_RE = re.compile(r"\b(?:docker|podman|buildah|skopeo)\s+", re.I
 SHELL_SEPARATOR_RE = re.compile(r"&&|\|\||[;|]")
 CONTAINERFILE_COMMAND_RE = re.compile(r"^\s*(?:FROM\b|COPY\b.*--from=)", re.IGNORECASE)
 DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$", re.IGNORECASE)
+PYTHON_ARG_ATTRIBUTE_RE = re.compile(r"\b_args\.[A-Za-z_][A-Za-z0-9_]*")
+PARTIAL_IMAGE_NAME_ASSIGNMENT_RE = re.compile(
+    r"""(?:^|[\s,{])["']?cache_image["']?\s*(?::=|=|:)\s*["']?$""",
+    re.IGNORECASE,
+)
+DYNAMIC_OPTION_VARIABLE_RE = re.compile(r"^\$[A-Za-z_][A-Za-z0-9_]*_flag$")
+SHELL_REDIRECTION_RE = re.compile(r"^(?:\d+)?(?:>>?|<<?|&>>?)")
+LOCAL_ARGUMENT_RE = re.compile(
+    r"^(?:oci(?:-archive)?:|dev/null(?:/|$)|\.{1,2}/|/|tmp/)"
+)
 CONTAINER_OPTIONS_WITH_VALUES = {
     "-h",
     "-m",
@@ -95,6 +105,12 @@ def _first_container_cli_image(arguments: str) -> str | None:
     while index < len(tokens):
         token = tokens[index]
         index += 1
+        if "$" in token or "{{" in token:
+            if DYNAMIC_OPTION_VARIABLE_RE.fullmatch(token.strip("'\"")):
+                continue
+            return None
+        if SHELL_REDIRECTION_RE.match(token):
+            continue
         if not token.startswith("-"):
             return token
         if "=" not in token and token in CONTAINER_OPTIONS_WITH_VALUES:
@@ -165,16 +181,16 @@ def _check_file(path: Path, root: Path) -> list[str]:
                 )
                 if platform_match:
                     reference_line = reference_line[platform_match.end() :]
+                alias_match = re.search(
+                    r"\s+AS\s+([A-Za-z0-9_.-]+)(?:\s|$)",
+                    reference_line,
+                    re.IGNORECASE,
+                )
+                if alias_match:
+                    stage_alias = alias_match.group(1).lower()
                 image_match = IMAGE_REFERENCE_RE.match(reference_line)
                 if image_match:
                     image_name = image_match.group("name")
-                    alias_match = re.search(
-                        r"\s+AS\s+([A-Za-z0-9_.-]+)(?:\s|$)",
-                        reference_line[image_match.end() :],
-                        re.IGNORECASE,
-                    )
-                    if alias_match:
-                        stage_alias = alias_match.group(1).lower()
                     is_local_stage = (
                         image_match.group("registry") is None
                         and image_match.group("tag") is None
@@ -198,6 +214,12 @@ def _check_file(path: Path, root: Path) -> list[str]:
                         or (source.isdecimal() and int(source) < stage_count)
                     )
                     if is_local_stage:
+                        reference_line = ""
+                    elif (
+                        "/" not in source
+                        and ":" not in source
+                        and not source.isdecimal()
+                    ):
                         reference_line = ""
                 if reference_line:
                     reference_line = reference_line.lstrip()
@@ -258,10 +280,31 @@ def _check_file(path: Path, root: Path) -> list[str]:
                 reference_candidates = [(reference_line, allow_unqualified_command)]
 
         for reference_line, allow_unqualified_command in reference_candidates:
+            if (
+                "$" in reference_line
+                or "{{" in reference_line
+                or PYTHON_ARG_ATTRIBUTE_RE.search(reference_line)
+            ):
+                continue
             for index, match in enumerate(IMAGE_REFERENCE_RE.finditer(reference_line)):
                 if path.name.startswith("Containerfile") and index > 0:
                     break
+                token_start = reference_line.rfind(" ", 0, match.start()) + 1
+                token_end = reference_line.find(" ", match.end())
+                if token_end < 0:
+                    token_end = len(reference_line)
+                raw_token = reference_line[token_start:token_end].strip("'\"")
+                if LOCAL_ARGUMENT_RE.match(raw_token):
+                    continue
                 prefix = reference_line[: match.start()]
+                if (
+                    PARTIAL_IMAGE_NAME_ASSIGNMENT_RE.search(prefix)
+                    and match.group("registry") is None
+                    and "/" not in match.group("name")
+                    and match.group("tag") is None
+                    and match.group("digest") is None
+                ):
+                    continue
                 if not (
                     IMAGE_FIELD_RE.search(prefix)
                     or IMAGE_ASSIGNMENT_RE.search(prefix)
@@ -274,6 +317,8 @@ def _check_file(path: Path, root: Path) -> list[str]:
                 ):
                     continue
                 registry = match.group("registry")
+                if registry and registry.lower().split(":", 1)[0] == "localhost":
+                    continue
                 if (
                     registry is None
                     and not IMAGE_FIELD_RE.search(prefix)
