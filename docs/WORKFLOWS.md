@@ -20,6 +20,7 @@ See [`AGENTS.md`](../AGENTS.md) for the different propagation mechanisms.
 - [Adopting a workflow](#adopting-a-workflow)
 - [Workflows](#workflows)
   - [reusable-ci-contract](#reusable-ci-contractyml)
+  - [declared-checks](#declared-checksyml)
   - [reusable-codecov-upload-check](#reusable-codecov-upload-checkyml)
   - [reusable-fork-safety](#reusable-fork-safetyyml)
   - [reusable-lint](#reusable-lintyml)
@@ -43,6 +44,7 @@ Other workflows already use versioned labels managed by Renovate.
 | Workflow | File | What it does | Required inputs |
 |---|---|---|---|
 | CI Contract Verification | [`reusable-ci-contract.yml`](../.github/workflows/reusable-ci-contract.yml) | Asserts every green-criteria gate is wired to a reachable workflow | none (all optional) |
+| Declared Checks | [`declared-checks.yml`](../.github/workflows/declared-checks.yml) | Discovers and runs declared lint/test suites; reports failures without blocking by default | none (all optional) |
 | Codecov upload check | [`reusable-codecov-upload-check.yml`](../.github/workflows/reusable-codecov-upload-check.yml) | Reports (or fails, with `enforce: true`) when `codecov.yml` exists and no workflow references `codecov/codecov-action` | none (all optional) |
 | Fork Safety Checks | [`reusable-fork-safety.yml`](../.github/workflows/reusable-fork-safety.yml) | Verifies `pull_request` workflows survive fork execution | none (all optional) |
 | Lint | [`reusable-lint.yml`](../.github/workflows/reusable-lint.yml) | Runs shellcheck / yamllint / json-validate / actionlint / justfmt | none (all optional) |
@@ -104,6 +106,56 @@ deleted. Test a candidate commit (see [Testing changes before merge](#testing-ch
 then update the caller to the reviewed merged commit SHA.
 
 ## Workflows
+
+### declared-checks.yml
+
+**Purpose.** Discovers checks from repository files rather than a centrally
+maintained repository list: Ruff, ESLint, oxlint, Clippy, Cargo tests, Go vet
+and tests, golangci-lint, the PaperWM `node --test tests/` convention, and a
+top-level `make check` target. Results are written to the job summary.
+
+**Inputs.**
+
+| Input | Type | Required | Default | When to change it |
+|---|---|---|---|---|
+| `blocking` | boolean | no | `false` | Set `true` after the caller has baselined existing debt; only unbaselined failures then fail the job. |
+| `baseline-path` | string | no | `.github/declared-checks.yml` | Only if the caller stores its baseline elsewhere. |
+
+**Baseline format.** The file is JSON, which is also valid YAML, and needs no
+extra parser dependency. `baseline` names checks whose failures are known
+debt; they still run and appear in the report but do not fail a blocking run.
+`skip` names opt-in suites that should not run. Every value must explain the
+reason. Supported IDs are `ruff`, `eslint`, `oxlint`, `cargo-clippy`,
+`cargo-test`, `go-vet`, `go-test`, `golangci-lint`, `node-test`, and
+`make-check`.
+
+```json
+{
+  "baseline": {
+    "ruff": "Existing lint debt; tracked in issue #123"
+  },
+  "skip": {
+    "node-test": "Requires an opt-in service not available in CI"
+  }
+}
+```
+
+For example, a caller uses the report-only default first:
+
+```yaml
+jobs:
+  declared-checks:
+    uses: tuna-os/.github/.github/workflows/declared-checks.yml@<reviewed-40-character-sha>
+```
+
+After adding `.github/declared-checks.yml`, it can opt into enforcement with
+`with: { blocking: true }`. A missing baseline file means no checks are
+baselined or skipped.
+
+**Notes.** Checks run only when their tool is available; a missing executable
+is reported as a failed check. The default report-only mode always passes
+suite failures. Baseline entries apply to a check ID across the repository,
+including multiple Go modules or config directories.
 
 ### reusable-ci-contract.yml
 
