@@ -112,7 +112,15 @@ then update the caller to the reviewed merged commit SHA.
 **Purpose.** Discovers checks from repository files rather than a centrally
 maintained repository list: Ruff, ESLint, oxlint, Clippy, Cargo tests, Go vet
 and tests, golangci-lint, the PaperWM `node --test tests/` convention, and a
-top-level `make check` target. Results are written to the job summary.
+top-level `make check` target. When a top-level Makefile or justfile `check:`
+recipe names test modules, it also reports test files that neither the recipe
+nor a workflow references. Results are written to the job summary.
+
+A test file counts as referenced when a command names its filename or dotted
+module path, or when a recognised test runner is given its short name or a
+matching glob. Whole-suite commands (`pytest tests/`, `go test ./...`) do not
+count for the files they run; list those files under `allow`. Only a plain
+`check:` recipe is read, not `@check:`, `check *args:` or its prerequisites.
 
 **Inputs.**
 
@@ -126,9 +134,10 @@ extra parser dependency. `baseline` names checks whose failures are known
 debt; they still run and appear in the report but do not fail a blocking run.
 Baselines never cover checks whose tool is missing or fails to launch.
 `skip` names opt-in suites that should not run. Every value must explain the
-reason. Supported IDs are `ruff`, `eslint`, `oxlint`, `cargo-clippy`,
-`cargo-test`, `go-vet`, `go-test`, `golangci-lint`, `node-test`, and
-`make-check`.
+reason. `allow` maps test file paths or globs to reasons for opt-in suites
+excluded from the `unreferenced-tests` check. Supported IDs are `ruff`,
+`eslint`, `oxlint`, `cargo-clippy`, `cargo-test`, `go-vet`, `go-test`,
+`golangci-lint`, `node-test`, `make-check`, and `unreferenced-tests`.
 
 ```json
 {
@@ -137,6 +146,9 @@ reason. Supported IDs are `ruff`, `eslint`, `oxlint`, `cargo-clippy`,
   },
   "skip": {
     "node-test": "Requires an opt-in service not available in CI"
+  },
+  "allow": {
+    "tests/integration/**": "Opt-in integration suite requires external services"
   }
 }
 ```

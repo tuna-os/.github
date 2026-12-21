@@ -63,17 +63,20 @@ jobs:
         run: |
           python3 - <<'PY'
           # DECLARED_CHECKS_BEGIN
+          import fnmatch
           import json
           import os
           import re
+          import shlex
           import shutil
           import subprocess
           import sys
-          from pathlib import Path
+          from pathlib import Path, PurePosixPath
 
           CHECK_IDS = {
               "ruff", "eslint", "oxlint", "cargo-clippy", "cargo-test",
               "go-vet", "go-test", "golangci-lint", "node-test", "make-check",
+              "unreferenced-tests",
           }
           IGNORED_DIRS = {".git", ".venv", "node_modules", "target", "vendor"}
 
@@ -83,11 +86,165 @@ jobs:
                   if not IGNORED_DIRS.intersection(path.relative_to(root).parts)
               ]
 
-          def discover_checks(root):
+          def check_recipe_blocks(text):
+              lines = text.splitlines()
+              blocks = []
+              for index, line in enumerate(lines):
+                  if not re.match(r"^check\s*:", line):
+                      continue
+                  block = [line]
+                  for following in lines[index + 1:]:
+                      # Make ignores column-0 comments inside a recipe.
+                      if following.strip() and not following.startswith((" ", "\t", "#")):
+                          break
+                      block.append(following)
+                  blocks.append("\n".join(block))
+              return blocks
+
+          def test_module_names(path):
+              names = {path.name, path.stem}
+              if path.name.startswith("test_") and path.name.endswith(".py"):
+                  names.add(path.name[len("test_"):-len(".py")])
+              elif path.name.endswith("_test.go"):
+                  names.add(path.name[:-len("_test.go")])
+              elif path.name.endswith(".test.mjs"):
+                  names.add(path.name[:-len(".test.mjs")])
+              return {name for name in names if name}
+
+          def join_commands(lines):
+              """Drop shell comments and join backslash-continued lines."""
+              unquoted = re.compile(
+                  r"""(?:[^'"#\\]|\\.|'[^']*'|"(?:\\.|[^"\\])*"|(?<=[^\s;&|()])#)*"""
+              )
+              commands = []
+              pending = ""
+              for line in [*lines, ""]:
+                  command = pending + line
+                  pending = ""
+                  end = unquoted.match(command).end()
+                  if command[end:end + 1] == "#":
+                      command = command[:end]
+                  elif re.search(r"(?<!\\)(?:\\\\)*\\$", command):
+                      pending = command[:-1] + " "
+                      continue
+                  if command.strip():
+                      commands.append(command)
+              return commands
+
+          def command_lines(text, workflows=False):
+              lines = []
+              in_run_block = False
+              run_indent = 0
+              for line in text.splitlines():
+                  if workflows:
+                      indent = len(line) - len(line.lstrip())
+                      if in_run_block:
+                          if line.strip() and indent <= run_indent:
+                              in_run_block = False
+                              lines.append("")
+                          else:
+                              lines.append(line)
+                              continue
+                      match = re.match(r"^(\s*(?:-\s*)?)run\s*:\s*(.*)$", line)
+                      if not match:
+                          continue
+                      value = match.group(2).strip()
+                      if re.match(r"[|>](?:[+-]?[1-9]?|[1-9][+-])(?:\s+#.*)?$", value):
+                          in_run_block = True
+                          run_indent = len(match.group(1))
+                      elif value:
+                          if len(value) >= 2 and value.startswith("'") and value.endswith("'"):
+                              value = value[1:-1].replace("''", "'")
+                          elif len(value) >= 2 and value.startswith('"') and value.endswith('"'):
+                              value = value[1:-1].replace('\\"', '"').replace('\\\\', '\\')
+                          lines.append(value)
+                  elif line.strip():
+                      lines.append(line)
+              return join_commands(lines)
+
+          def glob_references_test_module(line, path, root):
+              try:
+                  tokens = shlex.split(line)
+              except ValueError:
+                  tokens = line.split()
+              relative = PurePosixPath(path.relative_to(root).as_posix())
+              names = test_module_names(path)
+              for token in tokens:
+                  pattern = token.strip(";,|&()")
+                  if not any(character in pattern for character in "*?["):
+                      continue
+                  pattern = pattern.removeprefix("./")
+                  if "**" in pattern.split("/"):
+                      # match() treats "**" as "*"; full_match() spans any depth.
+                      # The "**/" prefix keeps it right-anchored like match().
+                      if relative.full_match(f"**/{pattern}"):
+                          return True
+                      continue
+                  if "/" in pattern:
+                      parent_pattern, basename_pattern = pattern.rsplit("/", 1)
+                      if not relative.parent.match(parent_pattern):
+                          continue
+                  else:
+                      basename_pattern = (
+                          pattern.rsplit(".", 1)[-1] if "." in pattern else pattern
+                      )
+                      if pattern.endswith((".py", ".go", ".mjs")):
+                          basename_pattern = pattern
+                  if any(
+                      fnmatch.fnmatchcase(name, basename_pattern)
+                      for name in names | {path.name}
+                  ):
+                      return True
+              return False
+
+          def references_test_module(text, path, root, workflows=False):
+              names = test_module_names(path)
+              runners = (
+                  r"(?:python(?:\d+(?:\.\d+)*)?\s+-m\s+(?:unittest|pytest)|"
+                  r"pytest|go\s+test|node\s+--test|npm\s+(?:run\s+)?test)\b"
+              )
+              prefix = r"(?:^|[;&|]\s*)[\s@+-]*(?:[A-Za-z_]\w*=\S+\s+)*"
+              # "-m unittest" identifies a runner whatever interpreter precedes it.
+              test_command = re.compile(
+                  rf"{prefix}{runners}|\s-m\s+(?:unittest|pytest)\b"
+              )
+              # Globs may follow a wrapped runner such as "uv run pytest".
+              glob_command = re.compile(
+                  rf"{test_command.pattern}|\s{runners}|"
+                  rf"{prefix}(?:node|python(?:\d+(?:\.\d+)*)?|bun)\s+"
+              )
+              # A filename or dotted module path is explicit enough to count
+              # in any command; short names must follow a test runner.
+              explicit = rf"(?<![\w.-]){re.escape(path.name)}(?![\w.-])"
+              parent = path.relative_to(root).parent.name
+              if path.suffix == ".py" and parent:
+                  dotted = re.escape(f"{parent}.{path.stem}")
+                  explicit += rf"|(?<![\w-]){dotted}(?![\w-])"
+              for line in command_lines(text, workflows):
+                  if re.search(explicit, line):
+                      return True
+                  if glob_command.search(line) and glob_references_test_module(
+                      line, path, root
+                  ):
+                      return True
+                  runner = test_command.search(line)
+                  if runner and any(
+                      re.search(
+                          rf"(?<!\w){re.escape(name)}(?!\w)", line[runner.end():]
+                      )
+                      for name in names
+                  ):
+                      return True
+              return False
+
+          def discover_checks(root, baseline=None):
               checks = []
               errors = []
+              baseline = baseline or {"allow": {}}
 
-              def add(check_id, command, cwd=root, local_bins=(), env=None):
+              def add(
+                  check_id, command, cwd=root, local_bins=(), env=None, findings=None
+              ):
                   check = {
                       "id": check_id,
                       "command": command,
@@ -97,6 +254,8 @@ jobs:
                       check["local_bins"] = local_bins
                   if env:
                       check["env"] = env
+                  if findings is not None:
+                      check["findings"] = findings
                   checks.append(check)
 
               ruff_dirs = {
@@ -183,27 +342,87 @@ jobs:
                   add("node-test", ["node", "--test", "tests/"])
 
               makefile = root / "Makefile"
+              recipe_blocks = []
               if makefile.is_file():
                   try:
                       text = makefile.read_text(encoding="utf-8")
                   except (OSError, UnicodeError) as error:
                       errors.append(f"could not inspect {makefile}: {error}")
                   else:
-                      if re.search(r"^check\s*:", text, re.MULTILINE):
+                      recipe_blocks.extend(check_recipe_blocks(text))
+                      if recipe_blocks:
                           add("make-check", ["make", "check"])
+
+              for filename in ("justfile", "Justfile"):
+                  justfile = root / filename
+                  if not justfile.is_file():
+                      continue
+                  try:
+                      text = justfile.read_text(encoding="utf-8")
+                  except (OSError, UnicodeError) as error:
+                      errors.append(f"could not inspect {justfile}: {error}")
+                      continue
+                  recipe_blocks.extend(check_recipe_blocks(text))
+
+              test_files = [
+                  path
+                  for pattern in ("test_*.py", "*_test.go", "*.test.mjs")
+                  for path in project_files(root, pattern)
+                  if path.is_file()
+              ]
+              recipe_text = "\n".join(recipe_blocks)
+              if any(
+                  references_test_module(recipe_text, path, root)
+                  for path in test_files
+              ):
+                  workflow_text = []
+                  workflows_dir = root / ".github/workflows"
+                  if workflows_dir.is_dir():
+                      for path in workflows_dir.rglob("*"):
+                          if not path.is_file() or IGNORED_DIRS.intersection(
+                              path.relative_to(root).parts
+                          ):
+                              continue
+                          try:
+                              workflow_text.append(path.read_text(encoding="utf-8"))
+                          except (OSError, UnicodeError) as error:
+                              errors.append(f"could not inspect {path}: {error}")
+                  allowed = baseline.get("allow", {})
+                  findings = []
+                  for path in test_files:
+                      relative = path.relative_to(root).as_posix()
+                      is_allowed = any(
+                          fnmatch.fnmatchcase(relative, pattern)
+                          for pattern in allowed
+                      )
+                      is_referenced = references_test_module(
+                          recipe_text, path, root
+                      ) or any(
+                          references_test_module(
+                              workflow, path, root, workflows=True
+                          )
+                          for workflow in workflow_text
+                      )
+                      if not is_allowed and not is_referenced:
+                          findings.append(relative)
+                  add(
+                      "unreferenced-tests",
+                      ["unreferenced test discovery"],
+                      findings=sorted(findings),
+                  )
               return checks, errors
 
           def load_baseline(path):
               if not path.exists():
-                  return {"baseline": {}, "skip": {}}
+                  return {"baseline": {}, "skip": {}, "allow": {}}
               if not path.is_file():
                   raise ValueError(f"baseline path is not a file: {path}")
               try:
                   data = json.loads(path.read_text(encoding="utf-8"))
               except (OSError, UnicodeError, json.JSONDecodeError) as error:
                   raise ValueError(f"cannot read baseline as JSON: {error}") from error
-              if not isinstance(data, dict) or set(data) - {"baseline", "skip"}:
-                  raise ValueError("baseline must contain only 'baseline' and 'skip' mappings")
+              if not isinstance(data, dict) or set(data) - {"baseline", "skip", "allow"}:
+                  raise ValueError("baseline must contain only 'baseline', 'skip', and 'allow' mappings")
               config = {}
               for category in ("baseline", "skip"):
                   entries = data.get(category, {})
@@ -215,6 +434,15 @@ jobs:
                       if not isinstance(reason, str) or not reason.strip():
                           raise ValueError(f"{category}.{check_id} needs a non-empty reason")
                   config[category] = entries
+              allow = data.get("allow", {})
+              if not isinstance(allow, dict):
+                  raise ValueError("'allow' must be an object of paths or globs to reasons")
+              for pattern, reason in allow.items():
+                  if not pattern.strip():
+                      raise ValueError("'allow' paths and globs must not be empty")
+                  if not isinstance(reason, str) or not reason.strip():
+                      raise ValueError(f"allow.{pattern} needs a non-empty reason")
+              config["allow"] = allow
               overlap = set(config["baseline"]) & set(config["skip"])
               if overlap:
                   raise ValueError(f"checks cannot be both baselined and skipped: {', '.join(sorted(overlap))}")
@@ -265,7 +493,7 @@ jobs:
                   write_summary(summary_path, "Declared Checks", [f"❌ {message}"])
                   return 1 if blocking else 0
 
-              checks, discovery_errors = discover_checks(root)
+              checks, discovery_errors = discover_checks(root, baseline)
               rows = [f"❌ {error}" for error in discovery_errors]
               failed = bool(discovery_errors)
               for check in checks:
@@ -273,11 +501,21 @@ jobs:
                   if check_id in baseline["skip"]:
                       rows.append(f"⏭️ `{check_id}` skipped: {baseline['skip'][check_id]}")
                       continue
-                  print(f"Running {check_id} in {check['cwd']}")
-                  code, detail = run_check(check)
+                  is_finding_check = "findings" in check
+                  if is_finding_check:
+                      code = 1 if check["findings"] else 0
+                      detail = (
+                          "unreferenced test files: " + ", ".join(check["findings"])
+                          if check["findings"]
+                          else ""
+                      )
+                  else:
+                      print(f"Running {check_id} in {check['cwd']}")
+                      code, detail = run_check(check)
+                  command = " ".join(check["command"])
                   if code == 0:
-                      rows.append(f"✅ `{check_id}` passed (`{' '.join(check['command'])}`)")
-                  elif detail:
+                      rows.append(f"✅ `{check_id}` passed (`{command}`)")
+                  elif detail and not is_finding_check:
                       failed = True
                       rows.append(
                           f"❌ `{check_id}` failed with exit code {code}: {detail}"
@@ -286,6 +524,7 @@ jobs:
                       rows.append(
                           f"⚠️ `{check_id}` has baselined debt "
                           f"({baseline['baseline'][check_id]}); exit code {code}"
+                          + (f": {detail}" if detail else "")
                       )
                   else:
                       failed = True
