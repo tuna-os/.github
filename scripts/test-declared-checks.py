@@ -346,6 +346,36 @@ class DeclaredChecksTests(unittest.TestCase):
                 [],
             )
 
+    def test_unreferenced_tests_accepts_recipe_and_workflow_globs(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            tests = root / "tests"
+            tests.mkdir()
+            (tests / "test_listed.py").touch()
+            (tests / "test_matched.py").touch()
+            (tests / "workflow.test.mjs").touch()
+            (root / "Makefile").write_text(
+                "check:\n\tpytest tests/test_listed.py tests/test_*.py\n",
+                encoding="utf-8",
+            )
+            workflows = root / ".github/workflows"
+            workflows.mkdir(parents=True)
+            (workflows / "ci.yml").write_text(
+                "jobs:\n"
+                "  test:\n"
+                "    steps:\n"
+                "      - run: node --test tests/*.test.mjs\n",
+                encoding="utf-8",
+            )
+
+            checks, errors = self.checks.discover_checks(root)
+
+            self.assertEqual(errors, [])
+            check = next(
+                check for check in checks if check["id"] == "unreferenced-tests"
+            )
+            self.assertEqual(check["findings"], [])
+
     def test_unreferenced_tests_allow_list_requires_reasons_and_exempts_paths(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

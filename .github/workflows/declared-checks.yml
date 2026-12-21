@@ -67,10 +67,11 @@ jobs:
           import json
           import os
           import re
+          import shlex
           import shutil
           import subprocess
           import sys
-          from pathlib import Path
+          from pathlib import Path, PurePosixPath
 
           CHECK_IDS = {
               "ruff", "eslint", "oxlint", "cargo-clippy", "cargo-test",
@@ -139,7 +140,36 @@ jobs:
                   if line.strip() and not line.lstrip().startswith("#")
               ]
 
-          def references_test_module(text, path, workflows=False):
+          def glob_references_test_module(line, path, root):
+              try:
+                  tokens = shlex.split(line)
+              except ValueError:
+                  tokens = line.split()
+              relative = PurePosixPath(path.relative_to(root).as_posix())
+              names = test_module_names(path)
+              for token in tokens:
+                  pattern = token.strip(";,|&()")
+                  if not any(character in pattern for character in "*?["):
+                      continue
+                  pattern = pattern.removeprefix("./")
+                  if "/" in pattern:
+                      parent_pattern, basename_pattern = pattern.rsplit("/", 1)
+                      if not relative.parent.match(parent_pattern):
+                          continue
+                  else:
+                      basename_pattern = (
+                          pattern.rsplit(".", 1)[-1] if "." in pattern else pattern
+                      )
+                      if pattern.endswith((".py", ".go", ".mjs")):
+                          basename_pattern = pattern
+                  if any(
+                      fnmatch.fnmatchcase(name, basename_pattern)
+                      for name in names | {path.name}
+                  ):
+                      return True
+              return False
+
+          def references_test_module(text, path, root, workflows=False):
               names = test_module_names(path)
               test_command = re.compile(
                   r"(?:^|[;&|]\s*)\s*@?(?:[A-Za-z_]\w*=\S+\s+)*(?:"
@@ -155,8 +185,10 @@ jobs:
               )
               for line in command_lines(text, workflows):
                   is_test_command = test_command.search(line)
-                  if filename.search(line) and (
-                      is_test_command or script_command.search(line)
+                  is_script_command = script_command.search(line)
+                  if (is_test_command or is_script_command) and (
+                      filename.search(line)
+                      or glob_references_test_module(line, path, root)
                   ):
                       return True
                   if is_test_command and any(
@@ -301,7 +333,7 @@ jobs:
               ]
               recipe_text = "\n".join(recipe_blocks)
               if any(
-                  references_test_module(recipe_text, path)
+                  references_test_module(recipe_text, path, root)
                   for path in test_files
               ):
                   workflow_text = []
@@ -325,9 +357,11 @@ jobs:
                           for pattern in allowed
                       )
                       is_referenced = references_test_module(
-                          recipe_text, path
+                          recipe_text, path, root
                       ) or any(
-                          references_test_module(workflow, path, workflows=True)
+                          references_test_module(
+                              workflow, path, root, workflows=True
+                          )
                           for workflow in workflow_text
                       )
                       if not is_allowed and not is_referenced:
