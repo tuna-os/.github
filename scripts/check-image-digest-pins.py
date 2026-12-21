@@ -39,6 +39,40 @@ IMAGE_ASSIGNMENT_RE = re.compile(
 CONTAINER_COMMAND_RE = re.compile(r"\b(?:docker|podman|buildah|skopeo)\s+", re.IGNORECASE)
 CONTAINERFILE_COMMAND_RE = re.compile(r"^\s*(?:FROM\b|COPY\b.*--from=)", re.IGNORECASE)
 DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$", re.IGNORECASE)
+CONTAINER_OPTIONS_WITH_VALUES = {
+    "-e",
+    "--env",
+    "--env-file",
+    "-l",
+    "--label",
+    "--mount",
+    "--name",
+    "--network",
+    "--platform",
+    "-p",
+    "--publish",
+    "-u",
+    "--user",
+    "-v",
+    "--volume",
+    "-w",
+    "--workdir",
+    "--entrypoint",
+}
+
+
+def _first_container_cli_image(arguments: str) -> str | None:
+    """Find the image after CLI options and their separate values."""
+    tokens = arguments.split()
+    index = 0
+    while index < len(tokens):
+        token = tokens[index]
+        index += 1
+        if not token.startswith("-"):
+            return token
+        if "=" not in token and token in CONTAINER_OPTIONS_WITH_VALUES:
+            index += 1
+    return None
 
 
 def _is_image_reference_line(line: str, path: Path) -> bool:
@@ -121,10 +155,10 @@ def _check_file(path: Path, root: Path) -> list[str]:
                 if verb_match:
                     verb = verb_match.group().strip().lower()
                     reference_line = reference_line[verb_match.end() :]
-                    allow_unqualified_command = (
-                        verb in {"create", "from", "pull", "run"}
-                        and not reference_line.lstrip().startswith("-")
-                    )
+                    if verb in {"create", "from", "pull", "run"}:
+                        image = _first_container_cli_image(reference_line)
+                        reference_line = image or ""
+                        allow_unqualified_command = image is not None
                     if verb in {"buildx", "container", "image", "manifest"}:
                         subcommand_match = re.match(r"\s*\S+", reference_line)
                         if subcommand_match:

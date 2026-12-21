@@ -83,6 +83,59 @@ class TestCheckDirectory(unittest.TestCase):
             (root / "Justfile").write_text(f"pull:\n  docker pull bst2@{DIGEST}\n")
             self.assertEqual(check.check_directory(root), [])
 
+    def test_checks_images_after_container_cli_options(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            justfile = root / "Justfile"
+            justfile.write_text(
+                "run:\n"
+                "  docker run --rm alpine:latest\n"
+                "  podman run --rm -v a:b -e X=1 --name n bst2:latest\n"
+            )
+
+            violations = check.check_directory(root)
+            self.assertEqual(len(violations), 2)
+            self.assertTrue(any("alpine:latest" in item for item in violations))
+            self.assertTrue(any("bst2:latest" in item for item in violations))
+
+            justfile.write_text(
+                "run:\n"
+                f"  docker run --rm alpine@{DIGEST}\n"
+                f"  podman run --rm -v a:b -e X=1 --name n bst2@{DIGEST}\n"
+            )
+            self.assertEqual(check.check_directory(root), [])
+
+    def test_skips_container_cli_option_values_before_registry_image(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "Justfile").write_text(
+                "run:\n  docker run --rm -v a:b quay.io/x/y:1\n"
+            )
+
+            violations = check.check_directory(root)
+
+        self.assertEqual(len(violations), 1)
+        self.assertIn("quay.io/x/y:1", violations[0])
+        self.assertNotIn("a:b", violations[0])
+
+    def test_skips_values_for_supported_container_cli_options(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "Justfile").write_text(
+                "run:\n"
+                "  docker run -v a:b --volume c:d -e X=1 --env Y=2 "
+                "-p 8080:80 --publish 443:443 --name n --network net "
+                "-w /tmp --workdir /app -u 1000 --user app "
+                "--mount type=bind,source=.,target=/src --platform linux/amd64 "
+                "--entrypoint sh --env-file .env -l foo=bar --label baz=qux "
+                "--network=bridge --name=equal alpine:latest\n"
+            )
+
+            violations = check.check_directory(root)
+
+        self.assertEqual(len(violations), 1)
+        self.assertIn("alpine:latest", violations[0])
+
     def test_accepts_tagless_pin_and_checks_copy_from(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
