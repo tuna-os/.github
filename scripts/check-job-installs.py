@@ -15,6 +15,7 @@ import re
 import shlex
 import sys
 from pathlib import Path
+from urllib.parse import urlsplit
 
 RUN_STEP = re.compile(r"^(\s*)(-\s+)?run\s*:\s*(.*)$")
 PACKAGE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*")
@@ -537,7 +538,7 @@ def _download_target(command, arguments):
                 if argument.startswith(("http://", "https://"))
             ]
             if len(urls) == 1:
-                return Path(urls[0].split("?", 1)[0]).name
+                return Path(urlsplit(urls[0]).path).name
     if command == "curl":
         return redirect_target
     return None

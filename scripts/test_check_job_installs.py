@@ -551,6 +551,20 @@ jobs:
         self.assertEqual(len(findings), 1)
         self.assertIn("downloaded", findings[0].lower())
 
+    def test_wget_infers_filename_without_url_fragment_across_steps(self):
+        text = """\
+jobs:
+  build:
+    permissions:
+      packages: write
+    steps:
+      - run: wget 'https://example.invalid/downloads/install.sh#section'
+      - run: bash install.sh
+"""
+        findings = self.scan_repository(text)
+        self.assertEqual(len(findings), 1)
+        self.assertIn("downloaded", findings[0].lower())
+
     def test_wget_does_not_infer_when_filename_can_change(self):
         for download_command in (
             "wget -P /tmp https://example.invalid/install.sh",
