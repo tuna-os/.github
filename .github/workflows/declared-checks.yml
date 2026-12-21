@@ -42,9 +42,8 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/declared-checks-venv"
           "$RUNNER_TEMP/declared-checks-venv/bin/python" -m pip install \
             --disable-pip-version-check 'ruff==0.17.8'
-          cp .github/workflows/declared-checks-tools/package.json \
-            .github/workflows/declared-checks-tools/package-lock.json "$tool_prefix/"
-          npm ci --prefix "$tool_prefix" --no-audit --no-fund
+          npm install --prefix "$tool_prefix" --no-save --no-audit --no-fund \
+            'eslint@9.39.5' 'oxlint@1.98.0'
           GOBIN="$tool_prefix/bin" \
             go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
 
