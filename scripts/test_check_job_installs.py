@@ -500,6 +500,148 @@ jobs:
         self.assertEqual(len(findings), 1)
         self.assertIn("downloaded", findings[0].lower())
 
+    def test_write_enabled_job_reports_sourced_downloads(self):
+        for execution in (
+            "source /tmp/tool",
+            ". /tmp/tool",
+            "source -- /tmp/tool",
+            "bash -c '. /tmp/tool'",
+        ):
+            with self.subTest(execution=execution):
+                text = f"""\
+jobs:
+  build:
+    permissions:
+      packages: write
+    steps:
+      - run: curl -fsSL -o /tmp/tool https://example.invalid/tool && {execution}
+"""
+                findings = self.scan_repository(text)
+                self.assertEqual(len(findings), 1)
+                self.assertIn("downloaded", findings[0].lower())
+
+    def test_relative_download_path_spelling_does_not_hide_execution(self):
+        for execution in ("source ./tool", ". ./tool", "bash ./tool"):
+            with self.subTest(execution=execution):
+                text = f"""\
+jobs:
+  build:
+    permissions:
+      packages: write
+    steps:
+      - run: curl -fsSL -o tool https://example.invalid/tool
+      - run: {execution}
+"""
+                findings = self.scan_repository(text)
+                self.assertEqual(len(findings), 1)
+                self.assertIn("ci.yml:7:", findings[0])
+
+    def test_sourcing_verified_or_unrelated_files_is_clean(self):
+        text = """\
+jobs:
+  build:
+    permissions:
+      packages: write
+    steps:
+      - run: |
+          curl -fsSL -o /tmp/tool https://example.invalid/tool
+          source ./local.sh /tmp/tool
+          echo "$SHA256  /tmp/tool" | sha256sum -c -
+          source /tmp/tool
+"""
+        self.assertEqual(self.scan_repository(text), [])
+
+    def test_write_enabled_job_reports_go_branch_queries(self):
+        text = """\
+jobs:
+  build:
+    permissions:
+      contents: write
+    steps:
+      - run: go install example.com/tool@main
+      - run: go run example.com/tool@release-branch
+      - run: go install example.com/pinned@v1.2.3
+      - run: go run example.com/commit@abcdef1234567
+"""
+        findings = self.scan_repository(text)
+        self.assertEqual(len(findings), 2)
+        self.assertTrue(all("downloaded" in finding.lower() for finding in findings))
+
+    def _scan_write_enabled_command(self, command):
+        return self.scan_repository(f"""\
+jobs:
+  build:
+    permissions:
+      packages: write
+    steps:
+      - run: {command}
+""")
+
+    def test_pinned_or_local_go_commands_with_at_arguments_are_clean(self):
+        for command in (
+            "go run example.com/cosign@v2.4.1 sign --yes ghcr.io/o/i@sha256:abcd",
+            "go run ./cmd/release --image ghcr.io/o/i@sha256:abcd",
+            "go run main.go user@host",
+            "go run example.com/tool@v1.2.3 user@host",
+            "go run -tags release -exec run@host example.com/tool@v1.2.3 user@host",
+            "go run -ldflags='-s -w' -- example.com/tool@v1.2.3 user@host",
+            "go install -ldflags '-X main.by=user@host' example.com/tool@v1.2.3",
+            "(cd x && go install example.com/tool@v1.2.3)",
+            "(cd x && go run example.com/tool@v1.2.3)",
+        ):
+            with self.subTest(command=command):
+                self.assertEqual(self._scan_write_enabled_command(command), [])
+
+    def test_mutable_go_package_operands_are_reported(self):
+        for command in (
+            "go run example.com/tool@latest sign ghcr.io/o/i@sha256:abcd",
+            "go run -race example.com/tool@main",
+            "go run -tags release example.com/tool@main",
+            "go run --mod=mod example.com/tool@main",
+            "go install -v example.com/a@v1.2.3 example.com/b@main",
+            "(cd x && go install example.com/tool@main)",
+        ):
+            with self.subTest(command=command):
+                findings = self._scan_write_enabled_command(command)
+                self.assertEqual(len(findings), 1)
+                self.assertIn("downloaded", findings[0].lower())
+
+    def test_write_enabled_job_reports_compact_curl_download_destinations(self):
+        text = """\
+jobs:
+  build:
+    permissions:
+      contents: write
+    steps:
+      - run: curl -fsSL https://example.invalid/install.sh >/tmp/install.sh && bash /tmp/install.sh
+      - run: curl -fsSL -o/tmp/tool https://example.invalid/tool && /tmp/tool
+"""
+        findings = self.scan_repository(text)
+        self.assertEqual(len(findings), 2)
+        self.assertTrue(all("downloaded" in finding.lower() for finding in findings))
+
+    def test_curl_output_option_is_parsed_like_curl_does(self):
+        for options in (
+            "-fsSLo/tmp/tool",
+            "--proto '=https' -o /tmp/tool",
+            "-uroot:pw -o /tmp/tool",
+            "-fsSLo- > /tmp/tool",
+        ):
+            with self.subTest(options=options):
+                text = f"""\
+jobs:
+  build:
+    permissions:
+      packages: write
+    steps:
+      - run: |
+          curl https://example.invalid/tool {options}
+          bash /tmp/tool
+"""
+                findings = self.scan_repository(text)
+                self.assertEqual(len(findings), 1)
+                self.assertIn("downloaded", findings[0].lower())
+
     def test_stderr_redirection_is_not_a_download_destination(self):
         text = """\
 jobs:

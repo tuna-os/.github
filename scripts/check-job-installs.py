@@ -80,6 +80,27 @@ NPM_OPTIONS_WITH_VALUES = {
     "--userconfig",
     "--workspace",
 }
+GO_OPTIONS_WITH_VALUES = {
+    "C",
+    "asmflags",
+    "buildmode",
+    "compiler",
+    "covermode",
+    "coverpkg",
+    "exec",
+    "gccgoflags",
+    "gcflags",
+    "installsuffix",
+    "ldflags",
+    "mod",
+    "modfile",
+    "overlay",
+    "p",
+    "pgo",
+    "pkgdir",
+    "tags",
+    "toolexec",
+}
 SECRET_CONTEXT_REFERENCE = re.compile(
     r"\bsecrets\s*(?:\.|\[\s*['\"])\s*[A-Za-z_]"
     r"|\bgithub\s*(?:\.\s*token\b|\[\s*['\"]token['\"]\s*\])",
@@ -416,6 +437,21 @@ def _shell_command_streams(tokens):
             yield from _shell_command_streams(_tokens(arguments[command_option + 1]))
 
 
+def _curl_output_value(arguments):
+    """Return the value of curl's -o/--output option, attached or separate."""
+    for index, argument in enumerate(arguments):
+        if argument.startswith("--output="):
+            return argument.partition("=")[2]
+        # In a short-option cluster, an earlier option that takes a value
+        # consumes the rest, so an "o" after it is not the output option.
+        cluster = re.fullmatch(r"-[^-AbcCdDeEFHKmoPQrtTuUwxXyYz]*o(.*)", argument)
+        if cluster and cluster.group(1):
+            return cluster.group(1)
+        if cluster or argument == "--output":
+            return arguments[index + 1] if index + 1 < len(arguments) else None
+    return None
+
+
 def _download_target(command, arguments):
     """Return an explicit or inferred destination for curl/wget downloads."""
     wget_cluster_option = None
@@ -451,17 +487,10 @@ def _download_target(command, arguments):
             redirect_target = (
                 arguments[index + 1] if index + 1 < len(arguments) else None
             )
-    if command == "curl" and redirect_target and (
-        "--output=-" in arguments
-        or any(argument.startswith("-o") and argument[2:] == "-" for argument in arguments)
-        or any(
-            argument in {"-o", "--output"}
-            and index + 1 < len(arguments)
-            and arguments[index + 1] == "-"
-            for index, argument in enumerate(arguments)
-        )
-    ):
-        return redirect_target
+    if command == "curl":
+        output = _curl_output_value(arguments)
+        if output is not None:
+            return output if output != "-" else redirect_target
     if command == "wget" and redirect_target:
         writes_to_stdout = any(
             (
@@ -484,21 +513,12 @@ def _download_target(command, arguments):
         if writes_to_stdout:
             return redirect_target
     for index, argument in enumerate(arguments):
-        if command == "curl" and argument in {"-o", "--output"}:
-            return arguments[index + 1] if index + 1 < len(arguments) else None
         if command == "wget" and argument in {"-O", "--output-document"}:
             target = arguments[index + 1] if index + 1 < len(arguments) else None
             return target if target != "-" else None
-        if command == "curl" and argument.startswith("--output="):
-            return argument.partition("=")[2]
         if command == "wget" and argument.startswith("--output-document="):
             target = argument.partition("=")[2]
             return target if target != "-" else None
-        if command == "curl" and argument.startswith("-o") and len(argument) > 2:
-            target = argument[2:]
-            return target if target != "-" else None
-        if command == "curl" and argument.startswith("-") and argument.endswith("o"):
-            return arguments[index + 1] if index + 1 < len(arguments) else None
     if command == "wget" and wget_cluster_option == "O":
         return (
             wget_cluster_value
@@ -584,11 +604,40 @@ def _is_mutable_flake_reference(argument):
     ) is None
 
 
+def _go_package_operands(subcommand, arguments):
+    """Return the packages that `go run` or `go install` builds."""
+    index = 0
+    while index < len(arguments) and arguments[index].startswith("-"):
+        option = arguments[index]
+        index += 1
+        if option == "--":
+            break
+        # Go accepts one or two dashes; `-flag=value` carries its own value.
+        if option.lstrip("-") in GO_OPTIONS_WITH_VALUES:
+            index += 1
+    operands = arguments[index:]
+    # Everything after the package of `go run` goes to the program it runs.
+    return operands[:1] if subcommand == "run" else operands
+
+
+def _is_mutable_go_reference(argument):
+    # The tokenizer leaves a subshell's closing parenthesis on the last word.
+    match = re.search(r"@([^@]+)$", argument.rstrip(")"))
+    if match is None:
+        return False
+    query = match.group(1)
+    exact_version = re.fullmatch(
+        r"v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?",
+        query,
+    )
+    commit = re.fullmatch(r"[0-9a-fA-F]{7,40}", query)
+    return exact_version is None and commit is None
+
+
 def _executes_downloaded_file(segments, download_index, target):
     interpreters = {
         "bash",
         "dash",
-        ".",
         "node",
         "perl",
         "php",
@@ -597,7 +646,6 @@ def _executes_downloaded_file(segments, download_index, target):
         "python3",
         "ruby",
         "sh",
-        "source",
         "zsh",
     }
     normalized_target = target.removeprefix("./")
@@ -608,11 +656,14 @@ def _executes_downloaded_file(segments, download_index, target):
             continue
         command = segment[start]
         arguments = segment[start + 1 :]
-        if command in interpreters and any(
-            argument.removeprefix("./") == normalized_target
-            for argument in arguments
-        ):
+        paths = [argument.removeprefix("./") for argument in arguments]
+        if command in interpreters and normalized_target in paths:
             return index
+        if command in {"source", "."}:
+            # Only the first operand is sourced; the rest are its arguments.
+            operands = paths[1:] if paths[:1] == ["--"] else paths
+            if operands[:1] == [normalized_target]:
+                return index
         if command.removeprefix("./") == normalized_target:
             return index
     return None
@@ -643,7 +694,10 @@ def _downloaded_code_execution_indices(tokens):
             command == "go"
             and arguments
             and arguments[0] in {"install", "run"}
-            and any("@latest" in argument for argument in arguments[1:])
+            and any(
+                _is_mutable_go_reference(operand)
+                for operand in _go_package_operands(arguments[0], arguments[1:])
+            )
         ):
             executions.add(index)
 
