@@ -105,6 +105,27 @@ class TestCheckDirectory(unittest.TestCase):
             )
             self.assertEqual(check.check_directory(root), [])
 
+    def test_checks_images_after_nested_container_cli_commands(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            justfile = root / "Justfile"
+            justfile.write_text(
+                "pull:\n"
+                "  docker image pull alpine:latest\n"
+                "  podman container run --rm -v a:b alpine:latest\n"
+            )
+
+            violations = check.check_directory(root)
+            self.assertEqual(len(violations), 2)
+            self.assertTrue(any("alpine:latest" in item for item in violations))
+
+            justfile.write_text(
+                "pull:\n"
+                f"  docker image pull alpine@{DIGEST}\n"
+                f"  podman container run --rm -v a:b alpine@{DIGEST}\n"
+            )
+            self.assertEqual(check.check_directory(root), [])
+
     def test_skips_container_cli_option_values_before_registry_image(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

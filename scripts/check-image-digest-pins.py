@@ -162,7 +162,17 @@ def _check_file(path: Path, root: Path) -> list[str]:
                     if verb in {"buildx", "container", "image", "manifest"}:
                         subcommand_match = re.match(r"\s*\S+", reference_line)
                         if subcommand_match:
+                            subcommand = subcommand_match.group().strip().lower()
                             reference_line = reference_line[subcommand_match.end() :]
+                            if verb in {"container", "image"} and subcommand in {
+                                "create",
+                                "from",
+                                "pull",
+                                "run",
+                            }:
+                                image = _first_container_cli_image(reference_line)
+                                reference_line = image or ""
+                                allow_unqualified_command = image is not None
         for index, match in enumerate(IMAGE_REFERENCE_RE.finditer(reference_line)):
             if path.name.startswith("Containerfile") and index > 0:
                 break
