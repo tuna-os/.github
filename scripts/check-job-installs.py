@@ -425,6 +425,16 @@ def _download_target(command, arguments):
             redirect_target = (
                 arguments[index + 1] if index + 1 < len(arguments) else None
             )
+    if command == "curl" and redirect_target and (
+        "--output=-" in arguments
+        or any(
+            argument == "-o"
+            and index + 1 < len(arguments)
+            and arguments[index + 1] == "-"
+            for index, argument in enumerate(arguments)
+        )
+    ):
+        return redirect_target
     if command == "wget" and redirect_target:
         writes_to_stdout = any(
             (
