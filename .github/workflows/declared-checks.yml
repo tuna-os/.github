@@ -99,7 +99,9 @@ jobs:
                       check["env"] = env
                   checks.append(check)
 
-              has_ruff_config = bool(project_files(root, "ruff.toml"))
+              ruff_dirs = {
+                  path.parent for path in project_files(root, "ruff.toml")
+              }
               for path in project_files(root, "pyproject.toml"):
                   try:
                       text = path.read_text(encoding="utf-8")
@@ -111,9 +113,9 @@ jobs:
                       text,
                       re.MULTILINE,
                   ):
-                      has_ruff_config = True
-              if has_ruff_config:
-                  add("ruff", ["ruff", "check"])
+                      ruff_dirs.add(path.parent)
+              for directory in sorted(ruff_dirs):
+                  add("ruff", ["ruff", "check"], directory)
 
               eslint_configs = (
                   project_files(root, ".eslintrc*")

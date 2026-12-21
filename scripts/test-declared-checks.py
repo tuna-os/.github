@@ -102,6 +102,26 @@ class DeclaredChecksTests(unittest.TestCase):
             self.assertIn("ruff", {check["id"] for check in checks})
             self.assertIn("eslint", {check["id"] for check in checks})
 
+    def test_runs_ruff_from_each_nested_config_directory(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            toml_dir = root / "apps/one"
+            pyproject_dir = root / "packages/two"
+            toml_dir.mkdir(parents=True)
+            pyproject_dir.mkdir(parents=True)
+            (toml_dir / "ruff.toml").touch()
+            (pyproject_dir / "pyproject.toml").write_text(
+                "[tool.ruff]\nline-length = 88\n", encoding="utf-8"
+            )
+
+            checks, errors = self.checks.discover_checks(root)
+
+            self.assertEqual(errors, [])
+            self.assertEqual(
+                [check["cwd"] for check in checks if check["id"] == "ruff"],
+                [toml_dir, pyproject_dir],
+            )
+
     def test_invalid_utf8_config_files_are_reported(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
