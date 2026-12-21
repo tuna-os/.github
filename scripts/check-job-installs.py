@@ -427,6 +427,7 @@ def _download_target(command, arguments):
             )
     if command == "curl" and redirect_target and (
         "--output=-" in arguments
+        or any(argument.startswith("-o") and argument[2:] == "-" for argument in arguments)
         or any(
             argument in {"-o", "--output"}
             and index + 1 < len(arguments)
@@ -442,6 +443,7 @@ def _download_target(command, arguments):
                 and index + 1 < len(arguments)
                 and arguments[index + 1] == "-"
             )
+            or (argument.startswith("-O") and argument[2:] == "-")
             or (
                 argument == "--output-document"
                 and index + 1 < len(arguments)
@@ -462,6 +464,12 @@ def _download_target(command, arguments):
             return argument.partition("=")[2]
         if command == "wget" and argument.startswith("--output-document="):
             target = argument.partition("=")[2]
+            return target if target != "-" else None
+        if command == "curl" and argument.startswith("-o") and len(argument) > 2:
+            target = argument[2:]
+            return target if target != "-" else None
+        if command == "wget" and argument.startswith("-O") and len(argument) > 2:
+            target = argument[2:]
             return target if target != "-" else None
         if command == "curl" and argument.startswith("-") and argument.endswith("o"):
             return arguments[index + 1] if index + 1 < len(arguments) else None
