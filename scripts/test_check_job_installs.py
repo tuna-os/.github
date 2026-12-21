@@ -567,6 +567,45 @@ jobs:
         self.assertEqual(len(findings), 2)
         self.assertTrue(all("downloaded" in finding.lower() for finding in findings))
 
+    def _scan_write_enabled_command(self, command):
+        return self.scan_repository(f"""\
+jobs:
+  build:
+    permissions:
+      packages: write
+    steps:
+      - run: {command}
+""")
+
+    def test_pinned_or_local_go_commands_with_at_arguments_are_clean(self):
+        for command in (
+            "go run example.com/cosign@v2.4.1 sign --yes ghcr.io/o/i@sha256:abcd",
+            "go run ./cmd/release --image ghcr.io/o/i@sha256:abcd",
+            "go run main.go user@host",
+            "go run example.com/tool@v1.2.3 user@host",
+            "go run -tags release -exec run@host example.com/tool@v1.2.3 user@host",
+            "go run -ldflags='-s -w' -- example.com/tool@v1.2.3 user@host",
+            "go install -ldflags '-X main.by=user@host' example.com/tool@v1.2.3",
+            "(cd x && go install example.com/tool@v1.2.3)",
+            "(cd x && go run example.com/tool@v1.2.3)",
+        ):
+            with self.subTest(command=command):
+                self.assertEqual(self._scan_write_enabled_command(command), [])
+
+    def test_mutable_go_package_operands_are_reported(self):
+        for command in (
+            "go run example.com/tool@latest sign ghcr.io/o/i@sha256:abcd",
+            "go run -race example.com/tool@main",
+            "go run -tags release example.com/tool@main",
+            "go run --mod=mod example.com/tool@main",
+            "go install -v example.com/a@v1.2.3 example.com/b@main",
+            "(cd x && go install example.com/tool@main)",
+        ):
+            with self.subTest(command=command):
+                findings = self._scan_write_enabled_command(command)
+                self.assertEqual(len(findings), 1)
+                self.assertIn("downloaded", findings[0].lower())
+
     def test_write_enabled_job_reports_compact_curl_download_destinations(self):
         text = """\
 jobs:

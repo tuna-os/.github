@@ -80,6 +80,27 @@ NPM_OPTIONS_WITH_VALUES = {
     "--userconfig",
     "--workspace",
 }
+GO_OPTIONS_WITH_VALUES = {
+    "C",
+    "asmflags",
+    "buildmode",
+    "compiler",
+    "covermode",
+    "coverpkg",
+    "exec",
+    "gccgoflags",
+    "gcflags",
+    "installsuffix",
+    "ldflags",
+    "mod",
+    "modfile",
+    "overlay",
+    "p",
+    "pgo",
+    "pkgdir",
+    "tags",
+    "toolexec",
+}
 SECRET_CONTEXT_REFERENCE = re.compile(
     r"\bsecrets\s*(?:\.|\[\s*['\"])\s*[A-Za-z_]"
     r"|\bgithub\s*(?:\.\s*token\b|\[\s*['\"]token['\"]\s*\])",
@@ -583,8 +604,25 @@ def _is_mutable_flake_reference(argument):
     ) is None
 
 
+def _go_package_operands(subcommand, arguments):
+    """Return the packages that `go run` or `go install` builds."""
+    index = 0
+    while index < len(arguments) and arguments[index].startswith("-"):
+        option = arguments[index]
+        index += 1
+        if option == "--":
+            break
+        # Go accepts one or two dashes; `-flag=value` carries its own value.
+        if option.lstrip("-") in GO_OPTIONS_WITH_VALUES:
+            index += 1
+    operands = arguments[index:]
+    # Everything after the package of `go run` goes to the program it runs.
+    return operands[:1] if subcommand == "run" else operands
+
+
 def _is_mutable_go_reference(argument):
-    match = re.search(r"@([^@]+)$", argument)
+    # The tokenizer leaves a subshell's closing parenthesis on the last word.
+    match = re.search(r"@([^@]+)$", argument.rstrip(")"))
     if match is None:
         return False
     query = match.group(1)
@@ -656,7 +694,10 @@ def _downloaded_code_execution_indices(tokens):
             command == "go"
             and arguments
             and arguments[0] in {"install", "run"}
-            and any(_is_mutable_go_reference(argument) for argument in arguments[1:])
+            and any(
+                _is_mutable_go_reference(operand)
+                for operand in _go_package_operands(arguments[0], arguments[1:])
+            )
         ):
             executions.add(index)
 
