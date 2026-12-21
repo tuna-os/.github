@@ -110,6 +110,38 @@ jobs:
         findings = check.scan_workflow_text(text, "ci.yml")
         self.assertEqual(len(findings), 2)
 
+    def test_command_wrapper_does_not_hide_unpinned_pip_install(self):
+        text = """\
+jobs:
+  build:
+    steps:
+      - run: command pip install demo
+"""
+        findings = check.scan_workflow_text(text, "ci.yml")
+        self.assertEqual(len(findings), 1)
+        self.assertIn("demo", findings[0])
+
+    def test_pinned_npx_package_option_is_clean(self):
+        text = """\
+jobs:
+  build:
+    steps:
+      - run: npx -p prettier@3.5.3 prettier --check .
+      - run: npx --package=eslint@8.57.0 eslint .
+"""
+        self.assertEqual(check.scan_workflow_text(text, "ci.yml"), [])
+
+    def test_unpinned_npx_package_option_is_reported(self):
+        text = """\
+jobs:
+  build:
+    steps:
+      - run: npx --package prettier prettier --check .
+"""
+        findings = check.scan_workflow_text(text, "ci.yml")
+        self.assertEqual(len(findings), 1)
+        self.assertIn("prettier", findings[0])
+
 
 class TestMain(unittest.TestCase):
     def test_report_only_prints_findings_but_exits_successfully(self):

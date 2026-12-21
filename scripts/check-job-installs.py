@@ -145,6 +145,37 @@ def _package_arguments(tokens):
     return result
 
 
+def _npx_package_arguments(arguments):
+    """Return npx package operands, excluding the command and its arguments."""
+    packages = []
+    index = 0
+    while index < len(arguments):
+        token = arguments[index]
+        if token in SHELL_BOUNDARIES:
+            break
+        if token in {"-p", "--package"}:
+            if index + 1 < len(arguments):
+                packages.append(arguments[index + 1])
+            index += 2
+            continue
+        if token.startswith("--package="):
+            packages.append(token.partition("=")[2])
+            index += 1
+            continue
+        if token in OPTIONS_WITH_VALUES:
+            index += 2
+            continue
+        if token.startswith("-"):
+            index += 1
+            continue
+        if _is_package_argument(token):
+            if packages:
+                break
+            return [token]
+        index += 1
+    return packages
+
+
 def _commands(tokens):
     """Yield (kind, arguments) for pip, npm install, and npx invocations."""
     segments = []
@@ -161,11 +192,19 @@ def _commands(tokens):
 
     for segment in segments:
         index = 0
-        while index < len(segment) and (
-            segment[index] in {"do", "env", "exec", "if", "!", "sudo", "then", "time"}
-            or re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", segment[index])
-        ):
-            index += 1
+        while index < len(segment):
+            if segment[index] == "command":
+                index += 1
+                if index < len(segment) and segment[index] in {"-p", "--"}:
+                    index += 1
+                continue
+            if (
+                segment[index] in {"do", "env", "exec", "if", "!", "sudo", "then", "time"}
+                or re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", segment[index])
+            ):
+                index += 1
+                continue
+            break
         if index >= len(segment):
             continue
 
@@ -213,6 +252,9 @@ def _unpinned_packages(kind, arguments):
             if not EXACT_PYPI_PIN.fullmatch(pin) and not (require_hashes and has_hash):
                 packages.append(name)
         return packages
+
+    if kind == "npx":
+        arguments = _npx_package_arguments(arguments)
 
     packages = []
     for argument in _package_arguments(arguments):
