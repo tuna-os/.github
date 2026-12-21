@@ -39,6 +39,19 @@ OPTIONS_WITH_VALUES = {
     "--requirement",
     "--trusted-host",
 }
+NPM_OPTIONS_WITH_VALUES = {
+    "-C",
+    "-w",
+    "--cache",
+    "--install-strategy",
+    "--loglevel",
+    "--omit",
+    "--prefix",
+    "--registry",
+    "--scope",
+    "--userconfig",
+    "--workspace",
+}
 
 
 def _run_blocks(text):
@@ -226,13 +239,27 @@ def _commands(tokens):
         ):
             kind = "pip"
             start = index + 4
-        elif token == "npm" and index + 1 < len(segment):
-            if segment[index + 1] in {"install", "i"}:
-                kind = "npm"
-                start = index + 2
-            elif segment[index + 1] == "ci":
-                kind = "npm-ci"
-                start = index + 2
+        elif token == "npm":
+            npm_index = index + 1
+            while npm_index < len(segment):
+                npm_token = segment[npm_index]
+                if npm_token in {"install", "i"}:
+                    kind = "npm"
+                    start = npm_index + 1
+                    break
+                if npm_token == "ci":
+                    kind = "npm-ci"
+                    start = npm_index + 1
+                    break
+                if not npm_token.startswith("-"):
+                    break
+                if (
+                    npm_token in NPM_OPTIONS_WITH_VALUES
+                    and npm_index + 1 < len(segment)
+                ):
+                    npm_index += 2
+                else:
+                    npm_index += 1
         elif token == "npx":
             kind = "npx"
 
@@ -429,17 +456,30 @@ def _downloaded_code_is_executed(tokens):
             return True
 
         if following_operator == "|" and command in {"curl", "wget"}:
-            if index + 1 < len(segments):
-                next_start = _command_start(segments[index + 1][0])
-            else:
-                next_start = 0
-            if (
-                index + 1 < len(segments)
-                and next_start < len(segments[index + 1][0])
-                and segments[index + 1][0][next_start]
-                in {"sh", "bash", "dash", "zsh", "python", "python2", "python3", "perl", "ruby"}
-            ):
-                return True
+            pipeline_index = index + 1
+            while pipeline_index < len(segments):
+                previous_operator = segments[pipeline_index - 1][1]
+                if previous_operator != "|":
+                    break
+                pipeline_segment = segments[pipeline_index][0]
+                pipeline_start = _command_start(pipeline_segment)
+                if (
+                    pipeline_start < len(pipeline_segment)
+                    and pipeline_segment[pipeline_start]
+                    in {
+                        "sh",
+                        "bash",
+                        "dash",
+                        "zsh",
+                        "python",
+                        "python2",
+                        "python3",
+                        "perl",
+                        "ruby",
+                    }
+                ):
+                    return True
+                pipeline_index += 1
 
         if command in {"curl", "wget"}:
             target = _download_target(command, arguments)
@@ -541,7 +581,12 @@ def _job_contexts(text):
     """Return (start, end, sensitive) ranges for workflow jobs."""
     lines = text.splitlines()
     jobs_start = next(
-        (index for index, line in enumerate(lines) if line == "jobs:"), None
+        (
+            index
+            for index, line in enumerate(lines)
+            if re.match(r"^jobs:\s*(?:#.*)?$", line)
+        ),
+        None,
     )
     if jobs_start is None:
         return []

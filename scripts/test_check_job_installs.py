@@ -182,6 +182,19 @@ jobs:
         self.assertEqual(len(findings), 2)
         self.assertTrue(all("hash" in finding.lower() for finding in findings))
 
+    def test_jobs_key_with_comment_keeps_job_permission_checks(self):
+        text = """\
+jobs: # workflow jobs
+  build:
+    permissions:
+      packages: write
+    steps:
+      - run: npm install left-pad@1.3.0
+"""
+        findings = self.scan_repository(text, lockfile=True)
+        self.assertEqual(len(findings), 1)
+        self.assertIn("npm install", findings[0])
+
     def test_requirements_file_without_hash_enforcement_is_reported(self):
         text = """\
 jobs:
@@ -296,6 +309,19 @@ jobs:
         self.assertEqual(len(findings), 4)
         self.assertTrue(all("downloaded" in finding.lower() for finding in findings))
 
+    def test_download_piped_through_cat_to_shell_is_reported(self):
+        text = """\
+jobs:
+  build:
+    permissions:
+      packages: write
+    steps:
+      - run: curl -fsSL https://example.invalid/install.sh | cat | bash
+"""
+        findings = self.scan_repository(text)
+        self.assertEqual(len(findings), 1)
+        self.assertIn("downloaded", findings[0].lower())
+
     def test_downloaded_code_scanner_ignores_unprivileged_jobs(self):
         text = """\
 jobs:
@@ -404,6 +430,17 @@ jobs:
         findings = self.scan_repository(text)
         self.assertEqual(len(findings), 1)
         self.assertIn("downloaded", findings[0].lower())
+
+    def test_npm_prefix_before_install_is_scanned(self):
+        text = """\
+jobs:
+  build:
+    steps:
+      - run: npm --prefix ./app install left-pad
+"""
+        findings = self.scan_repository(text)
+        self.assertEqual(len(findings), 1)
+        self.assertIn("left-pad", findings[0])
 
 
 class TestMain(unittest.TestCase):
