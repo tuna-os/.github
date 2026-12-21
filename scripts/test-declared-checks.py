@@ -386,7 +386,9 @@ class DeclaredChecksTests(unittest.TestCase):
             root = Path(temp)
             (root / "tests").mkdir()
             for name in files:
-                (root / "tests" / name).touch()
+                path = root / "tests" / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.touch()
             (root / "Makefile").write_text(recipe, encoding="utf-8")
             if workflow is not None:
                 workflows = root / ".github/workflows"
@@ -525,6 +527,64 @@ class DeclaredChecksTests(unittest.TestCase):
                 check for check in checks if check["id"] == "unreferenced-tests"
             )
             self.assertEqual(check["findings"], [])
+
+    def test_unreferenced_tests_matches_recursive_globs_at_every_depth(self):
+        files = (
+            "top.test.mjs",
+            "a/one.test.mjs",
+            "a/b/two.test.mjs",
+            "a/b/test_orphan.py",
+        )
+        for command in (
+            "node --test 'tests/**/*.test.mjs'",
+            "node --test './tests/**/*.test.mjs'",
+            "node --test '**/*.test.mjs'",
+        ):
+            with self.subTest(command=command, source="recipe"):
+                self.assertEqual(
+                    self.unreferenced_findings(f"check:\n\t{command}\n", files),
+                    ["tests/a/b/test_orphan.py"],
+                )
+            with self.subTest(command=command, source="workflow"):
+                self.assertEqual(
+                    self.unreferenced_findings(
+                        "check:\n\tnode --test tests/smoke.test.mjs\n",
+                        (*files, "smoke.test.mjs"),
+                        "jobs:\n  test:\n    steps:\n"
+                        f"      - run: |\n          {command}\n",
+                    ),
+                    ["tests/a/b/test_orphan.py"],
+                )
+
+    def test_unreferenced_tests_recursive_globs_respect_other_directories(self):
+        files = ("a/one.test.mjs", "a/b/two.test.mjs", "c/three.test.mjs")
+        for command in (
+            "node --test 'tests/a/**/*.test.mjs'",
+            "node --test 'tests/a/**'",
+            # Relative to a directory the command changed into.
+            "cd tests && node --test 'a/**/*.test.mjs'",
+        ):
+            with self.subTest(command=command):
+                self.assertEqual(
+                    self.unreferenced_findings(f"check:\n\t{command}\n", files),
+                    ["tests/c/three.test.mjs"],
+                )
+
+    def test_unreferenced_tests_continues_recipe_after_column_zero_comment(self):
+        self.assertEqual(
+            self.unreferenced_findings(
+                "check:\n"
+                "\tpython3 tests/test_a.py\n"
+                "\n"
+                "# note: not tests/test_c.py\n"
+                "\tpython3 tests/test_b.py\n"
+                "# another target\n"
+                "other:\n"
+                "\tpython3 tests/test_d.py\n",
+                ("test_a.py", "test_b.py", "test_c.py", "test_d.py"),
+            ),
+            ["tests/test_c.py", "tests/test_d.py"],
+        )
 
     def test_unreferenced_tests_allow_list_requires_reasons_and_exempts_paths(self):
         with tempfile.TemporaryDirectory() as temp:

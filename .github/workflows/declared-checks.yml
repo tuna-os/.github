@@ -94,7 +94,8 @@ jobs:
                       continue
                   block = [line]
                   for following in lines[index + 1:]:
-                      if following.strip() and not following.startswith((" ", "\t")):
+                      # Make ignores column-0 comments inside a recipe.
+                      if following.strip() and not following.startswith((" ", "\t", "#")):
                           break
                       block.append(following)
                   blocks.append("\n".join(block))
@@ -173,6 +174,12 @@ jobs:
                   if not any(character in pattern for character in "*?["):
                       continue
                   pattern = pattern.removeprefix("./")
+                  if "**" in pattern.split("/"):
+                      # match() treats "**" as "*"; full_match() spans any depth.
+                      # The "**/" prefix keeps it right-anchored like match().
+                      if relative.full_match(f"**/{pattern}"):
+                          return True
+                      continue
                   if "/" in pattern:
                       parent_pattern, basename_pattern = pattern.rsplit("/", 1)
                       if not relative.parent.match(parent_pattern):
