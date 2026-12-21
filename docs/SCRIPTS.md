@@ -41,6 +41,7 @@ The established validation scripts below are dependency-free (written using Pyth
 | [`check-workflow-path-filters.py`](#7-check-workflow-path-filterspy) | Fails on a pull request `paths:` filter that has no listed reason | `scripts/` (synced to `project-starter/scripts/`) | `workflow-permissions-check.yml` (step `Check pull request path filters`). `script-self-tests.yml` runs its tests |
 | [`check-publishing-workflow-rulesets.py`](#9-check-publishing-workflow-rulesetspy) | Checks whether protected publishing workflow refs have a matching ruleset | `scripts/` | `publishing-workflow-ruleset-check.yml` |
 | [`test-codecov-upload-check.py`](../scripts/test-codecov-upload-check.py) | Tests the reusable Codecov upload check in report-only and enforcing modes | `scripts/` | `script-self-tests.yml` runs it |
+| [`test-declared-checks.py`](../scripts/test-declared-checks.py) | Tests suite discovery and baseline parsing in `declared-checks.yml` | `scripts/` | `script-self-tests.yml` runs it |
 | [`enrollment-report.py`](../organization/README.md) | Experimental read-only policy conformance report over local checkouts | `scripts/` | `enrollment-prototype-test.yml` (tests only) |
 
 ---

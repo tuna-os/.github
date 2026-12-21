@@ -1,0 +1,305 @@
+name: Declared Checks (reusable)
+
+on:
+  workflow_call:
+    inputs:
+      blocking:
+        description: Fail when an unbaselined declared check fails
+        required: false
+        type: boolean
+        default: false
+      baseline-path:
+        description: Caller path to the declared-checks baseline JSON/YAML file
+        required: false
+        type: string
+        default: .github/declared-checks.yml
+
+permissions:
+  contents: read
+
+jobs:
+  declared-checks:
+    name: Declared Checks
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out caller
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Check out locked lint tool manifest
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: tuna-os/.github
+          # Update this ref whenever the locked lint-tool manifest changes.
+          ref: c827b512e156490874dedbefb8db9f1d82275c2c
+          path: declared-checks-tools-lockfile
+          sparse-checkout: .github/workflows/declared-checks-tools
+          persist-credentials: false
+
+      - name: Install declared lint tools
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          tool_prefix="$GITHUB_WORKSPACE/declared-checks-tools-lockfile/.github/workflows/declared-checks-tools"
+          mkdir -p "$tool_prefix/bin"
+          {
+            echo "$RUNNER_TEMP/declared-checks-venv/bin"
+            echo "$tool_prefix/node_modules/.bin"
+            echo "$tool_prefix/bin"
+          } >> "$GITHUB_PATH"
+          python3 -m venv "$RUNNER_TEMP/declared-checks-venv"
+          "$RUNNER_TEMP/declared-checks-venv/bin/python" -m pip install \
+            --disable-pip-version-check 'ruff==0.17.8'
+          npm ci --prefix "$tool_prefix" --no-audit --no-fund
+          GOBIN="$tool_prefix/bin" \
+            go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
+
+      - name: Detect and run declared checks
+        env:
+          DECLARED_CHECKS_BLOCKING: ${{ inputs.blocking }}
+          DECLARED_CHECKS_BASELINE: ${{ inputs.baseline-path }}
+        run: |
+          python3 - <<'PY'
+          # DECLARED_CHECKS_BEGIN
+          import json
+          import os
+          import re
+          import shutil
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          CHECK_IDS = {
+              "ruff", "eslint", "oxlint", "cargo-clippy", "cargo-test",
+              "go-vet", "go-test", "golangci-lint", "node-test", "make-check",
+          }
+          IGNORED_DIRS = {".git", ".venv", "node_modules", "target", "vendor"}
+
+          def project_files(root, pattern):
+              return [
+                  path for path in root.rglob(pattern)
+                  if not IGNORED_DIRS.intersection(path.relative_to(root).parts)
+              ]
+
+          def discover_checks(root):
+              checks = []
+              errors = []
+
+              def add(check_id, command, cwd=root, local_bins=(), env=None):
+                  check = {
+                      "id": check_id,
+                      "command": command,
+                      "cwd": cwd,
+                  }
+                  if local_bins:
+                      check["local_bins"] = local_bins
+                  if env:
+                      check["env"] = env
+                  checks.append(check)
+
+              ruff_dirs = {
+                  path.parent for path in project_files(root, "ruff.toml")
+              }
+              for path in project_files(root, "pyproject.toml"):
+                  try:
+                      text = path.read_text(encoding="utf-8")
+                  except (OSError, UnicodeError) as error:
+                      errors.append(f"could not inspect {path}: {error}")
+                      continue
+                  if re.search(
+                      r"^\s*\[tool\.ruff(?:\.[^]]+)?\]\s*(?:#.*)?$",
+                      text,
+                      re.MULTILINE,
+                  ):
+                      ruff_dirs.add(path.parent)
+              for directory in sorted(ruff_dirs):
+                  add("ruff", ["ruff", "check"], directory)
+
+              eslint_configs = (
+                  project_files(root, ".eslintrc*")
+                  + project_files(root, "eslint.config.*")
+              )
+              if eslint_configs:
+                  local_bins = {root / "node_modules/.bin"}
+                  local_bins.update(
+                      path.parent / "node_modules/.bin" for path in eslint_configs
+                  )
+                  has_flat_config = any(
+                      path.name.startswith("eslint.config.") for path in eslint_configs
+                  )
+                  env = {}
+                  if not has_flat_config:
+                      env["ESLINT_USE_FLAT_CONFIG"] = "false"
+                  add(
+                      "eslint",
+                      ["eslint", "."],
+                      local_bins=sorted(local_bins),
+                      env=env,
+                  )
+              if project_files(root, ".oxlintrc.json"):
+                  add("oxlint", ["oxlint", "."])
+
+              cargo_dirs = sorted({path.parent for path in project_files(root, "Cargo.toml")})
+              if cargo_dirs:
+                  for directory in cargo_dirs:
+                      add("cargo-clippy", ["cargo", "clippy"], directory)
+                      add("cargo-test", ["cargo", "test"], directory)
+              elif project_files(root, "clippy.toml"):
+                  add("cargo-clippy", ["cargo", "clippy"])
+
+              go_dirs = {path.parent for path in project_files(root, "go.mod")}
+              if go_dirs:
+                  for directory in sorted(go_dirs):
+                      add("go-vet", ["go", "vet", "./..."], directory)
+                      add("go-test", ["go", "test", "./..."], directory)
+
+              for config in project_files(root, ".golangci.yml"):
+                  add("golangci-lint", ["golangci-lint", "run"], config.parent)
+
+              tests_dir = root / "tests"
+              has_node_tests = tests_dir.is_dir() and any(
+                  path.is_file() and path.name.endswith((".test.mjs", ".test.js"))
+                  for path in tests_dir.rglob("*")
+                  if not IGNORED_DIRS.intersection(path.relative_to(root).parts)
+              )
+              package_json = root / "package.json"
+              has_test_script = False
+              if package_json.is_file():
+                  try:
+                      package = json.loads(package_json.read_text(encoding="utf-8"))
+                      scripts = package.get("scripts", {}) if isinstance(package, dict) else None
+                      if not isinstance(scripts, dict):
+                          raise ValueError("package.json scripts must be an object")
+                      has_test_script = isinstance(scripts.get("test"), str) and bool(
+                          scripts["test"].strip()
+                      )
+                  except (OSError, UnicodeError, json.JSONDecodeError, ValueError) as error:
+                      errors.append(f"could not inspect package.json: {error}")
+              if has_node_tests and not has_test_script:
+                  add("node-test", ["node", "--test", "tests/"])
+
+              makefile = root / "Makefile"
+              if makefile.is_file():
+                  try:
+                      text = makefile.read_text(encoding="utf-8")
+                  except (OSError, UnicodeError) as error:
+                      errors.append(f"could not inspect {makefile}: {error}")
+                  else:
+                      if re.search(r"^check\s*:", text, re.MULTILINE):
+                          add("make-check", ["make", "check"])
+              return checks, errors
+
+          def load_baseline(path):
+              if not path.exists():
+                  return {"baseline": {}, "skip": {}}
+              if not path.is_file():
+                  raise ValueError(f"baseline path is not a file: {path}")
+              try:
+                  data = json.loads(path.read_text(encoding="utf-8"))
+              except (OSError, UnicodeError, json.JSONDecodeError) as error:
+                  raise ValueError(f"cannot read baseline as JSON: {error}") from error
+              if not isinstance(data, dict) or set(data) - {"baseline", "skip"}:
+                  raise ValueError("baseline must contain only 'baseline' and 'skip' mappings")
+              config = {}
+              for category in ("baseline", "skip"):
+                  entries = data.get(category, {})
+                  if not isinstance(entries, dict):
+                      raise ValueError(f"'{category}' must be an object of check IDs to reasons")
+                  for check_id, reason in entries.items():
+                      if check_id not in CHECK_IDS:
+                          raise ValueError(f"unknown check ID in {category}: {check_id}")
+                      if not isinstance(reason, str) or not reason.strip():
+                          raise ValueError(f"{category}.{check_id} needs a non-empty reason")
+                  config[category] = entries
+              overlap = set(config["baseline"]) & set(config["skip"])
+              if overlap:
+                  raise ValueError(f"checks cannot be both baselined and skipped: {', '.join(sorted(overlap))}")
+              return config
+
+          def run_check(check):
+              command = check["command"]
+              env = os.environ.copy()
+              local_bins = check.get("local_bins", [])
+              if local_bins:
+                  env["PATH"] = os.pathsep.join(
+                      [*(str(path) for path in local_bins), env.get("PATH", "")]
+                  )
+              env.update(check.get("env", {}))
+              if shutil.which(command[0], path=env.get("PATH")) is None:
+                  return 127, f"required command not found: {command[0]}"
+              print(f"::group::{check['id']}: {' '.join(command)}")
+              try:
+                  result = subprocess.run(command, cwd=check["cwd"], check=False, env=env)
+              except OSError as error:
+                  return 126, f"could not launch command: {error}"
+              finally:
+                  print("::endgroup::")
+              return result.returncode, ""
+
+          def write_summary(path, title, rows):
+              lines = [f"## {title}", ""]
+              if rows:
+                  lines.extend(f"- {row}" for row in rows)
+              else:
+                  lines.append("No declared checks were detected.")
+              lines.append("")
+              with path.open("a", encoding="utf-8") as summary:
+                  summary.write("\n".join(lines))
+
+          def main():
+              root = Path.cwd()
+              baseline_path = root / os.environ.get(
+                  "DECLARED_CHECKS_BASELINE", ".github/declared-checks.yml"
+              )
+              blocking = os.environ.get("DECLARED_CHECKS_BLOCKING", "false").lower() == "true"
+              summary_path = Path(os.environ["GITHUB_STEP_SUMMARY"])
+              try:
+                  baseline = load_baseline(baseline_path)
+              except ValueError as error:
+                  message = f"Baseline configuration error: {error}"
+                  print(message, file=sys.stderr)
+                  write_summary(summary_path, "Declared Checks", [f"❌ {message}"])
+                  return 1 if blocking else 0
+
+              checks, discovery_errors = discover_checks(root)
+              rows = [f"❌ {error}" for error in discovery_errors]
+              failed = bool(discovery_errors)
+              for check in checks:
+                  check_id = check["id"]
+                  if check_id in baseline["skip"]:
+                      rows.append(f"⏭️ `{check_id}` skipped: {baseline['skip'][check_id]}")
+                      continue
+                  print(f"Running {check_id} in {check['cwd']}")
+                  code, detail = run_check(check)
+                  if code == 0:
+                      rows.append(f"✅ `{check_id}` passed (`{' '.join(check['command'])}`)")
+                  elif detail:
+                      failed = True
+                      rows.append(
+                          f"❌ `{check_id}` failed with exit code {code}: {detail}"
+                      )
+                  elif check_id in baseline["baseline"]:
+                      rows.append(
+                          f"⚠️ `{check_id}` has baselined debt "
+                          f"({baseline['baseline'][check_id]}); exit code {code}"
+                      )
+                  else:
+                      failed = True
+                      suffix = f": {detail}" if detail else ""
+                      rows.append(f"❌ `{check_id}` failed with exit code {code}{suffix}")
+
+              for check_id, reason in baseline["baseline"].items():
+                  if check_id not in {check["id"] for check in checks}:
+                      rows.append(f"ℹ️ `{check_id}` baseline is currently unused: {reason}")
+              write_summary(summary_path, "Declared Checks", rows)
+              if failed and blocking:
+                  print("Unbaselined declared checks failed.", file=sys.stderr)
+                  return 1
+              return 0
+
+          if __name__ == "__main__":
+              raise SystemExit(main())
+          # DECLARED_CHECKS_END
+          PY
