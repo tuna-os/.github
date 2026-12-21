@@ -531,7 +531,7 @@ jobs:
         self.assertIn("downloaded", findings[0].lower())
 
     def test_curl_stdout_redirection_is_reported_across_steps(self):
-        for output_option in ("-o -", "--output=-"):
+        for output_option in ("-o -", "--output -", "--output=-"):
             with self.subTest(output_option=output_option):
                 text = f"""\
 jobs:
@@ -541,6 +541,24 @@ jobs:
     steps:
       - run: >-
           curl -fsSL {output_option}
+          https://example.invalid/install.sh > /tmp/install.sh
+      - run: bash /tmp/install.sh
+"""
+                findings = self.scan_repository(text)
+                self.assertEqual(len(findings), 1)
+                self.assertIn("downloaded", findings[0].lower())
+
+    def test_wget_stdout_redirection_is_reported_across_steps(self):
+        for output_option in ("-O -", "--output-document -"):
+            with self.subTest(output_option=output_option):
+                text = f"""\
+jobs:
+  build:
+    permissions:
+      packages: write
+    steps:
+      - run: >-
+          wget {output_option}
           https://example.invalid/install.sh > /tmp/install.sh
       - run: bash /tmp/install.sh
 """

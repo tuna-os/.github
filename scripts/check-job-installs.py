@@ -428,7 +428,7 @@ def _download_target(command, arguments):
     if command == "curl" and redirect_target and (
         "--output=-" in arguments
         or any(
-            argument == "-o"
+            argument in {"-o", "--output"}
             and index + 1 < len(arguments)
             and arguments[index + 1] == "-"
             for index, argument in enumerate(arguments)
@@ -439,6 +439,11 @@ def _download_target(command, arguments):
         writes_to_stdout = any(
             (
                 argument == "-O"
+                and index + 1 < len(arguments)
+                and arguments[index + 1] == "-"
+            )
+            or (
+                argument == "--output-document"
                 and index + 1 < len(arguments)
                 and arguments[index + 1] == "-"
             )
