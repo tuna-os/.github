@@ -560,8 +560,9 @@ def _downloaded_code_execution_indices(tokens):
         ):
             executions.add(index)
 
-        if following_operator == "|" and command in {"curl", "wget"}:
+        if following_operator == "|" and command in {"curl", "wget", "cat"}:
             pipeline_index = index + 1
+            pipes_to_interpreter = False
             while pipeline_index < len(segments):
                 previous_operator = segments[pipeline_index - 1][1]
                 if previous_operator != "|":
@@ -583,9 +584,32 @@ def _downloaded_code_execution_indices(tokens):
                         "ruby",
                     }
                 ):
-                    executions.add(index)
+                    pipes_to_interpreter = True
                     break
                 pipeline_index += 1
+            if pipes_to_interpreter and command in {"curl", "wget"}:
+                executions.add(index)
+            elif pipes_to_interpreter:
+                for download_index, (download_segment, _) in enumerate(
+                    segments[:index]
+                ):
+                    download_start = _command_start(download_segment)
+                    if download_start >= len(download_segment):
+                        continue
+                    download_command = download_segment[download_start]
+                    if download_command not in {"curl", "wget"}:
+                        continue
+                    target = _download_target(
+                        download_command, download_segment[download_start + 1 :]
+                    )
+                    if target and any(
+                        argument.removeprefix("./") == target.removeprefix("./")
+                        for argument in arguments
+                    ) and not _downloaded_file_is_verified(
+                        segments, download_index, index, target
+                    ):
+                        executions.add(index)
+                        break
 
         if command in {"curl", "wget"}:
             target = _download_target(command, arguments)

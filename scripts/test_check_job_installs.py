@@ -530,6 +530,20 @@ jobs:
         self.assertEqual(len(findings), 1)
         self.assertIn("downloaded", findings[0].lower())
 
+    def test_write_enabled_job_reports_cat_of_downloaded_code_piped_to_shell_across_steps(self):
+        text = """\
+jobs:
+  build:
+    permissions:
+      packages: write
+    steps:
+      - run: curl -fsSLo /tmp/tool https://example.invalid/tool
+      - run: cat /tmp/tool | bash
+"""
+        findings = self.scan_repository(text)
+        self.assertEqual(len(findings), 1)
+        self.assertIn("downloaded", findings[0].lower())
+
     def test_write_enabled_job_reports_sourced_downloaded_code_across_steps(self):
         text = """\
 jobs:
