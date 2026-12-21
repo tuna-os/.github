@@ -1,0 +1,11 @@
+name: Publish
+permissions:
+  contents: read
+jobs:
+  release:
+    permissions:
+      packages: write
+    steps:
+      - name: Publish stable
+        if: github.ref == 'refs/heads/stable'
+        run: publish

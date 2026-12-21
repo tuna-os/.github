@@ -20,6 +20,7 @@ The established validation scripts below are dependency-free (written using Pyth
   - [6. `roadmap-index.py`](#6-roadmap-indexpy)
   - [7. `check-workflow-path-filters.py`](#7-check-workflow-path-filterspy)
   - [8. `check-closing-keywords.py`](#8-check-closing-keywordspy)
+  - [9. `check-publishing-workflow-rulesets.py`](#9-check-publishing-workflow-rulesetspy)
 - [Synchronization with `project-starter`](#synchronization-with-project-starter)
 - [Authoring & Updating Policy Scripts](#authoring--updating-policy-scripts)
 
@@ -36,6 +37,7 @@ The established validation scripts below are dependency-free (written using Pyth
 | [`auto-qa-tuner.mjs`](#5-auto-qa-tunermjs) | Self-tunes QA gate threshold parameters based on workflow outcome observations | `scripts/` | None: run it by hand. `script-self-tests.yml` runs its tests |
 | [`roadmap-index.py`](#6-roadmap-indexpy) | Verifies and regenerates `ROADMAP-INDEX.md` inventory against live GitHub API data | `scripts/` | `roadmap-index-automation.yml` |
 | [`check-workflow-path-filters.py`](#7-check-workflow-path-filterspy) | Fails on a pull request `paths:` filter that has no listed reason | `scripts/` (synced to `project-starter/scripts/`) | `workflow-permissions-check.yml` (step `Check pull request path filters`). `script-self-tests.yml` runs its tests |
+| [`check-publishing-workflow-rulesets.py`](#9-check-publishing-workflow-rulesetspy) | Checks whether protected publishing workflow refs have a matching ruleset | `scripts/` | `publishing-workflow-ruleset-check.yml` |
 | [`test-codecov-upload-check.py`](../scripts/test-codecov-upload-check.py) | Tests the reusable Codecov upload check in report-only and enforcing modes | `scripts/` | `script-self-tests.yml` runs it |
 | [`enrollment-report.py`](../organization/README.md) | Experimental read-only policy conformance report over local checkouts | `scripts/` | `enrollment-prototype-test.yml` (tests only) |
 
@@ -361,6 +363,27 @@ python3 scripts/test_check_closing_keywords.py
 - `0`: No line closes an issue it only resolves in part.
 - `1`: At least one line fails.
 - `2`: Usage error (an input file is missing or not valid).
+
+---
+
+### 9. `check-publishing-workflow-rulesets.py`
+
+#### Purpose
+Scans the repositories listed in `.github/publishing-workflow-rulesets.json` for
+workflows that grant `packages: write`, `contents: write`, or `id-token: write`.
+For those workflows, branch refs compared with `github.ref` and `refs/heads/...`
+must have an applicable branch ruleset; push triggers for `v*` tags must have
+an active tag ruleset covering the tag pattern. The scheduled job is read-only
+and uses only the workflow's `GITHUB_TOKEN` (exposed to `gh` as `GH_TOKEN`).
+
+#### Validation
+```bash
+python3 scripts/check-publishing-workflow-rulesets.py
+python3 scripts/test_check_publishing_workflow_rulesets.py
+```
+
+The test uses workflow and ruleset JSON fixtures and does not contact GitHub.
+Exit code `1` reports uncovered refs; API/configuration errors exit `2`.
 
 ---
 

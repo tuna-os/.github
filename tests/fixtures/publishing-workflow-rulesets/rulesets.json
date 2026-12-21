@@ -1,0 +1,40 @@
+{
+  "empty": [],
+  "branch_covered": [
+    {"type": "required_status_checks"}
+  ],
+  "tag_covered": [
+    {
+      "enforcement": "active",
+      "target": "tag",
+      "conditions": {"ref_name": {"include": ["v*"], "exclude": []}}
+    }
+  ],
+  "tag_covered_api": [
+    {
+      "id": 123,
+      "name": "Version tags",
+      "target": "tag",
+      "source": "tuna-os/*",
+      "enforcement": "active",
+      "conditions": {
+        "ref_name": {
+          "include": ["refs/tags/v*"],
+          "exclude": []
+        }
+      },
+      "rules": [
+        {"type": "creation"},
+        {"type": "update"},
+        {"type": "deletion"}
+      ]
+    }
+  ],
+  "tag_unrelated": [
+    {
+      "enforcement": "active",
+      "target": "tag",
+      "conditions": {"ref_name": {"include": ["stable-*"], "exclude": []}}
+    }
+  ]
+}
