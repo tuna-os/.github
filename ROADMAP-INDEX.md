@@ -1,6 +1,6 @@
 # Org-wide ROADMAP inventory
 
-**Last verified**: 2026-11-30 · **Source**: `gh api repos/tuna-os/<repo>/contents/ROADMAP.md?ref=<default_branch>` against every active (non-archived) repository returned by `gh repo list tuna-os --limit 200`, which is currently **40** repositories.
+**Last verified**: 2026-12-21 · **Source**: `gh api repos/tuna-os/<repo>/contents/ROADMAP.md?ref=<default_branch>` against every active (non-archived) repository returned by `gh repo list tuna-os --limit 200`, which is currently **40** repositories.
 
 tuna-os/tunaOS#1295 and tuna-os/tunaOS#1361 both found the same problem from different
 angles: nobody — human or agent — could see at a glance which repos in the
@@ -24,7 +24,7 @@ scope problem, not a coverage problem: a table that only re-checks the repos it
 already lists cannot notice a repository being created. See
 `tuna-os/.github#52`.
 
-## Coverage: 36 / 48 active repos
+## Coverage: 32 / 60 active repos
 
 Roadmap coverage grew from 16/37 on August 14 to 36/37 on August 30 against the
 scope known at the time; re-measured against the full active set on September 2
@@ -44,52 +44,64 @@ it is **36 / 40**. The four repositories without a roadmap:
 |---|---|---|
 | .github | main | ✅ |
 | Tavern | main | ✅ |
+| agents | main | ❌ |
 | athens | bst | ❌ |
 | bluefin-cli | main | ✅ |
 | blueshell | ptyxis-port | ✅ |
-| bootc-migrate | main | ✅ |
-| bootsahi | main | ✅ |
+| bootables | main | ❌ |
 | branding | main | ✅ |
 | brussels | main | ✅ |
 | bst-ci | main | ✅ |
+| bst-image-template | main | ❌ |
 | ccleft | main | ❌ |
 | changelog-action | master | ✅ |
+| ci | main | ❌ |
+| cluster | main | ❌ |
 | compass | main | ✅ |
 | corral | main | ✅ |
 | docs | main | ✅ |
 | dualcut | main | ✅ |
+| escape-hatch | main | ❌ |
+| fisherman | dev | ✅ |
 | flatpak-index | main | ✅ |
 | flatpark | main | ❌ |
+| gnome-extensions-store | main | ❌ |
 | gnome-hive-monitor | main | ✅ |
+| gnome-online-accounts | tuna/3.58 | ❌ |
 | gtk-office-suite | main | ✅ |
-| hive | v4 | ✅ |
-| hive-operator | main | ❌ |
+| hive | v7 | ✅ |
+| hive-lite | main | ❌ |
 | homebrew-tap | main | ✅ |
 | iced | master | ✅ |
 | installer | dev | ✅ |
 | iso-builder | main | ✅ |
 | libcosmic | master | ❌ |
-| lifafa | main | ❌ |
+| libspeechprovider | main | ❌ |
+| libspiel | main | ❌ |
 | mandelbrot | main | ✅ |
-| mariner | master | ✅ |
-| media-writer | main | ❌ |
+| ohio | testing | ❌ |
+| orca-spiel | spiel-parity | ❌ |
 | proton-unofficial-sdk | main | ❌ |
-| protota | main | ✅ |
 | quickcast | main | ✅ |
 | rdocx | main | ❌ |
 | remora | main | ✅ |
 | rust-atomicwrites | master | ❌ |
 | scoop-bucket | main | ✅ |
+| speech-provider-espeak | main | ❌ |
+| speech-provider-piper | main | ❌ |
+| speechd-spiel | main | ❌ |
 | spindle | main | ✅ |
 | tacklebox | main | ✅ |
 | tromso | main | ✅ |
+| tuna-auth | main | ❌ |
 | tuna-desktop | main | ✅ |
 | tuna-mail | main | ❌ |
+| tuna-remote | main | ❌ |
 | tuna-system | main | ✅ |
 | tunaOS | main | ✅ |
 | tunaos-packages | main | ✅ |
 | tuta-unofficial-sdk | main | ❌ |
-| wootc | main | ✅ |
+| valent | main | ❌ |
 
 ## A note on "ROADMAP.md exists" vs. reachable
 
@@ -165,20 +177,24 @@ Report-only checks accepted on tuna-os/remora#219 (tuna-os/.github#421). Finding
 - **.github** (issue-state): `Complete adoption of the canonical Flatpak index action and retire the interi...` cites #128 but the issue is closed while the row status is not complete: In progress — `Tavern`, `dualcut`, `mandelbrot`, `gtk-office-suite`, `bootc-installer`, and `mariner` are on shared t...
 - **.github** (issue-state): `Complete adoption of the canonical Flatpak index action and retire the interi...` cites #37 but the issue is closed while the row status is not complete: In progress — `Tavern`, `dualcut`, `mandelbrot`, `gtk-office-suite`, `bootc-installer`, and `mariner` are on shared t...
 - **.github** (issue-state): `Give inherited planning artifacts a named human owner: remove automation byli...` cites #54 but the issue is closed while the row status is not complete: In progress — starter template and this repo's `ROADMAP.md` fixed (merged #55); cross-repo sweep across the remaining...
-- **bootc-migrate** (issue-state): `Package-host rollback artifacts (`package_rollback`, `bootc-rebase undo`)` cites #374 but the issue is open while the row is marked complete: implemented as a reusable snapshot/stage/undo core; rollback wiring into `Strategy::PackageInstall` remains separate
-- **bootc-migrate** (issue-state): `package → ostree (`Strategy::PackageInstall`)` cites #374 but the issue is open while the row is marked complete: implemented on the shared alongside-install engine: `/` is bound at `/target` with `rslave`, root-mount kargs are ret...
-- **bootc-migrate** (issue-state): `package → ostree (`Strategy::PackageInstall`)` cites #378 but the issue is open while the row is marked complete: implemented on the shared alongside-install engine: `/` is bound at `/target` with `rslave`, root-mount kargs are ret...
+- **branding** (issue-state): `Deliver `marks/` and `wordmarks/` to `fisherman` with manifest, pin and fresh...` cites #66 but the issue is closed while the row status is not complete: ⬜ Open
 - **branding** (issue-state): `First tagged release + consumer contract doc` cites #7 but the issue is closed while the row status is not complete: ⏸ Carried forward — no tag, release, or consumer pin
+- **branding** (issue-state): `Publish first tagged release + document consumer pin` cites #66 but the issue is closed while the row status is not complete: ⬜ Open
+- **branding** (issue-state): `Versioned release contract — tags + documented consumer pin` cites #66 but the issue is closed while the row status is not complete: 🟡 Open — zero tags/releases
 - **brussels** (issue-state): `Install validation` cites #135 but the issue is closed while the row status is not complete: In progress — manually dispatched plain and LUKS checks passed on 2026-11-13 (8a8c8b1); latest scheduled checks faile...
 - **changelog-action** (current-quarter): `Current Quarter (2026 Q3)` names a quarter that ended on 2026-09-30
-- **changelog-action** (last-updated): `Last updated` is 2026-08-29, 106 days before 2026-12-13 (more than 90 days)
+- **changelog-action** (last-updated): `Last updated` is 2026-08-29, 114 days before 2026-12-21 (more than 90 days)
 - **docs** (issue-state): `Historical banners & lifecycle tagging for archived repos` cites #270 but the issue is closed while the row status is not complete: 🟡 In progress
 - **docs** (issue-state): `Historical banners & lifecycle tagging for archived repos` cites #406 but the issue is closed while the row status is not complete: 🟡 In progress
 - **docs** (issue-state): `Historical banners and lifecycle status markers on archived repo pages` cites #270 but the issue is closed while the row status is not complete: 🟡 In progress
 - **docs** (issue-state): `Historical banners and lifecycle status markers on archived repo pages` cites #406 but the issue is closed while the row status is not complete: 🟡 In progress
 - **docs** (issue-state): `Variant pages track ROADMAP status (tunaos.org/wiki ↔ TunaOS ROADMAP)` cites #417 but the issue is closed while the row status is not complete: ⬜ Unowned (see #417)
+- **docs** (issue-state): `Versioned docs for screenshots/walkthroughs (docs-artifacts pattern)` cites #308 but the issue is closed while the row status is not complete: ⬜ Not started
+- **docs** (issue-state): `Versioned installer walkthrough pilot` cites #308 but the issue is closed while the row status is not complete: ⬜ Not started
+- **fisherman** (issue-state): `Move `wootc`'s pin` cites #206 but the issue is closed while the row status is not complete: 🔴 Open
 - **installer** (issue-state): `Per-frontend `ROADMAP.md` files under `frontends/` still describe standalone ...` cites #112 but the issue is closed while the row status is not complete: ⬜ Not started
 - **installer** (issue-state): `Publish KDE, COSMIC, Niri and XFCE under `tuna-os/bootc-installer` and retire...` cites #158 but the issue is closed while the row status is not complete: 🔴 Open
+- **iso-builder** (last-updated): `Last updated` is 2026-09-18, 94 days before 2026-12-21 (more than 90 days)
 - **mandelbrot** (current-quarter): `Current Quarter (2026 Q3)` names a quarter that ended on 2026-09-30
 - **mandelbrot** (issue-state): `First GitHub Release with binaries + checksums; decide release cadence` cites #73 but the issue is closed while the row status is not complete: ⬜ Not started
 - **mandelbrot** (issue-state): `First Releases-page artifact (tag + binaries + checksums)` cites #73 but the issue is closed while the row status is not complete: ⬜ Not started
@@ -186,12 +202,11 @@ Report-only checks accepted on tuna-os/remora#219 (tuna-os/.github#421). Finding
 - **mandelbrot** (issue-state): `Green MatrixRTC e2e nightly` cites #66 but the issue is closed while the row status is not complete: ⬜ Not started
 - **mandelbrot** (issue-state): `Release cadence aligned with org (weekly/monthly tagged builds)` cites #73 but the issue is closed while the row status is not complete: ⬜ Not started
 - **mandelbrot** (issue-state): `Resolve fork identity — crate still `fractal` 14.1.0 upstream authors` cites #60 but the issue is closed while the row status is not complete: 🟡 Open
-- **mandelbrot** (last-updated): `Last updated` is 2026-08-29, 106 days before 2026-12-13 (more than 90 days)
-- **protota** (issue-state): `Broadway Reference Capture — red on scheduled runs (10 of 11 native apps)` cites #255 but the issue is closed while the row status is not complete: 🔴 Open — CI blocker (continues in #568)
-- **protota** (issue-state): `Broadway Reference Capture — red on scheduled runs (10 of 11 native apps)` cites #472 but the issue is closed while the row status is not complete: 🔴 Open — CI blocker (continues in #568)
-- **remora** (issue-state): `Build-verified support for a second package-manager family (APT focus), resol...` cites #56 but the issue is closed while the row status is not complete: ⬜ Not started
-- **remora** (issue-state): `Implement Phase 1 provider decoupling & sysext output generation` cites #91 but the issue is closed while the row status is not complete: ⬜ Not started — #91 tracked only the roadmap entry
-- **remora** (issue-state): `Second package-manager family carried to full support (resolver + build-verif...` cites #56 but the issue is closed while the row status is not complete: ⬜ Not started — needs maintainer sequencing
+- **mandelbrot** (last-updated): `Last updated` is 2026-08-29, 114 days before 2026-12-21 (more than 90 days)
+- **remora** (issue-state): `Full VM boot E2E test exercising `bootc switch` end to end` cites #53 but the issue is closed while the row status is not complete: 🔴 Open — container build tier is live (#55); VM boot E2E still open
+- **remora** (issue-state): `Full VM boot E2E test exercising `bootc switch` end to end` cites #55 but the issue is closed while the row status is not complete: 🔴 Open — container build tier is live (#55); VM boot E2E still open
+- **remora** (issue-state): `Implement Phase 1 sysext output backend behind an experimental flag` cites #111 but the issue is closed while the row status is not complete: ⬜ Not started — prerequisite `package_manager: none` first; #91 tracked only the roadmap entry
+- **remora** (issue-state): `Implement Phase 1 sysext output backend behind an experimental flag` cites #91 but the issue is closed while the row status is not complete: ⬜ Not started — prerequisite `package_manager: none` first; #91 tracked only the roadmap entry
 - **scoop-bucket** (issue-state): `Make release drift visible` cites #14 but the issue is closed while the row status is not complete: Open: the publish run fails when `main` lags a release by more than 24 hours (#116); runs 47422011915 and 47495147511...
 - **scoop-bucket** (issue-state): `Publish the first `bluefin-cli` manifest` cites #14 but the issue is closed while the row status is not complete: Open: the newest `publish/bluefin-cli-<version>` PR waits for review; #127 and #132 were superseded before a merge
 - **scoop-bucket** (issue-state): `Verify the user journey` cites #14 but the issue is closed while the row status is not complete: Open
@@ -206,9 +221,7 @@ Report-only checks accepted on tuna-os/remora#219 (tuna-os/.github#421). Finding
 - **tunaOS** (issue-state): `**User-proven ISO installs roadmap**` cites #763 but the issue is closed while the row status is not complete: 🟡 In progress (Phase 1 baseline dispatched #761; GUI gate #577)
 - **tunaOS** (issue-state): `Weekly boot report as build gate` cites #989 but the issue is closed while the row status is not complete: 🟡 In progress
 - **tunaos-packages** (current-quarter): `Current Quarter (2026 Q3) — "Expand"` names a quarter that ended on 2026-09-30
-- **tunaos-packages** (issue-state): `Desktop parity: successor tracker for the confirmed `marlin:kde` defect, and ...` cites #133 but the issue is closed while the row status is not complete: 🔴 Open — #133 closed COMPLETED with the ask unmet
-- **tunaos-packages** (issue-state): `Desktop parity: successor tracker for the confirmed `marlin:kde` defect, and ...` cites #507 but the issue is closed while the row status is not complete: 🔴 Open — #133 closed COMPLETED with the ask unmet
-- **tunaos-packages** (issue-state): `Desktop-completeness parity floor for every published edition` cites #507 but the issue is closed while the row status is not complete: 🔴 Open — measurement retired without a replacement
+- **tunaos-packages** (issue-state): `Desktop parity: successor tracker for the confirmed `marlin:kde` defect, and ...` cites #822 but the issue is closed while the row status is not complete: 🟡 In progress — `manifests/desktop-parity.yaml` + `scripts/check-desktop-parity.py` + `desktop-parity.yml` running re...
 - **tunaos-packages** (issue-state): `Finish the #430 transition in #488's order — step 3 and step 6's operational ...` cites #418 but the issue is closed while the row status is not complete: 🟡 In progress — steps 1 (#483), 2 (#484), 4 (#487), and 5 (#485) are implemented
 - **tunaos-packages** (issue-state): `Finish the #430 transition in #488's order — step 3 and step 6's operational ...` cites #426 but the issue is closed while the row status is not complete: 🟡 In progress — steps 1 (#483), 2 (#484), 4 (#487), and 5 (#485) are implemented
 - **tunaos-packages** (issue-state): `Finish the #430 transition in #488's order — step 3 and step 6's operational ...` cites #483 but the issue is closed while the row status is not complete: 🟡 In progress — steps 1 (#483), 2 (#484), 4 (#487), and 5 (#485) are implemented
@@ -217,10 +230,6 @@ Report-only checks accepted on tuna-os/remora#219 (tuna-os/.github#421). Finding
 - **tunaos-packages** (issue-state): `Finish the #430 transition in #488's order — step 3 and step 6's operational ...` cites #486 but the issue is closed while the row status is not complete: 🟡 In progress — steps 1 (#483), 2 (#484), 4 (#487), and 5 (#485) are implemented
 - **tunaos-packages** (issue-state): `Finish the #430 transition in #488's order — step 3 and step 6's operational ...` cites #487 but the issue is closed while the row status is not complete: 🟡 In progress — steps 1 (#483), 2 (#484), 4 (#487), and 5 (#485) are implemented
 - **tunaos-packages** (issue-state): `Finish the #430 transition in #488's order — step 3 and step 6's operational ...` cites #488 but the issue is closed while the row status is not complete: 🟡 In progress — steps 1 (#483), 2 (#484), 4 (#487), and 5 (#485) are implemented
-- **tunaos-packages** (issue-state): `Hummingbird desktops complete a full run — 6-hour cell ceiling` cites #401 but the issue is closed while the row status is not complete: 🔴 Broken — #406 closed *not planned*, root cause already fixed in #407; the ceiling is the live defect
-- **tunaos-packages** (issue-state): `Hummingbird desktops complete a full run — 6-hour cell ceiling` cites #406 but the issue is closed while the row status is not complete: 🔴 Broken — #406 closed *not planned*, root cause already fixed in #407; the ceiling is the live defect
-- **tunaos-packages** (issue-state): `Hummingbird desktops complete a full run — 6-hour cell ceiling` cites #412 but the issue is closed while the row status is not complete: 🔴 Broken — #406 closed *not planned*, root cause already fixed in #407; the ceiling is the live defect
-- **tunaos-packages** (issue-state): `Hummingbird desktops complete a full run — 6-hour cell ceiling` cites #629 but the issue is closed while the row status is not complete: 🔴 Broken — #406 closed *not planned*, root cause already fixed in #407; the ceiling is the live defect
 - **tunaos-packages** (issue-state): `Native queue packages → first-class per-package recipe actions` cites #418 but the issue is closed while the row status is not complete: 🟡 In progress — ledger row 1 done, row 2 still needs version-aware satisfaction, rows 3–5 unstarted
 - **tunaos-packages** (issue-state): `Native queue packages → first-class per-package recipe actions` cites #426 but the issue is closed while the row status is not complete: 🟡 In progress — ledger row 1 done, row 2 still needs version-aware satisfaction, rows 3–5 unstarted
 - **tunaos-packages** (issue-state): `RFC 011 conversion ledger rows 3–5` cites #418 but the issue is closed while the row status is not complete: ⬜ Not started
@@ -232,7 +241,7 @@ Report-only checks accepted on tuna-os/remora#219 (tuna-os/.github#421). Finding
 - **tunaos-packages** (issue-state): `Served-index correctness on repo.tunaos.org` cites #458 but the issue is closed while the row status is not complete: 🔴 Open — #458 (path decoding) closed 09-02; stale metadata and the ~160 lost package names remain
 - **tunaos-packages** (issue-state): `Served-index correctness on repo.tunaos.org` cites #519 but the issue is closed while the row status is not complete: 🔴 Open — #458 (path decoding) closed 09-02; stale metadata and the ~160 lost package names remain
 - **tunaos-packages** (issue-state): `aarch64 parity: resolve the two packaging decisions behind the red gnome cells` cites #480 but the issue is closed while the row status is not complete: 🟡 In progress
-- **tunaos-packages** (last-updated): `Last updated` is 2026-09-02, 102 days before 2026-12-13 (more than 90 days)
+- **tunaos-packages** (last-updated): `Last updated` is 2026-09-02, 110 days before 2026-12-21 (more than 90 days)
 <!-- END GENERATED ROADMAP STATUS -->
 
 ## Related
