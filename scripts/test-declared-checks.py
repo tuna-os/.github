@@ -346,6 +346,40 @@ class DeclaredChecksTests(unittest.TestCase):
                 [],
             )
 
+    def test_unreferenced_tests_accepts_quoted_inline_workflow_references(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            tests = root / "tests"
+            tests.mkdir()
+            (tests / "smoke.test.mjs").touch()
+            (tests / "quoted.test.mjs").touch()
+            (tests / "test_dq.py").touch()
+            (tests / "orphan.test.mjs").touch()
+            (root / "Makefile").write_text(
+                "check:\n\tnode --test tests/smoke.test.mjs\n",
+                encoding="utf-8",
+            )
+            workflows = root / ".github/workflows"
+            workflows.mkdir(parents=True)
+            (workflows / "tests.yml").write_text(
+                "jobs:\n"
+                "  test:\n"
+                "    steps:\n"
+                "      - run: 'node --test tests/quoted.test.mjs'\n"
+                '      - run: "python -m unittest tests.test_dq"\n',
+                encoding="utf-8",
+            )
+
+            checks, errors = self.checks.discover_checks(root)
+
+            self.assertEqual(errors, [])
+            self.assertEqual(
+                next(check for check in checks if check["id"] == "unreferenced-tests")[
+                    "findings"
+                ],
+                ["tests/orphan.test.mjs"],
+            )
+
     def test_unreferenced_tests_accepts_recipe_and_workflow_globs(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
