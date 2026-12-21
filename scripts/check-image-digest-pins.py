@@ -1,0 +1,181 @@
+#!/usr/bin/env python3
+"""Require registry image references to pin a sha256 digest.
+
+Scans GitHub workflows, Justfiles, Containerfiles, and any extra paths passed
+with --extra. This is a dependency-free text check, not a YAML or shell parser;
+it recognizes image fields, image assignments, and common container CLI
+commands. Images published under ghcr.io/tuna-os/ are exempt.
+
+Usage:
+    python3 scripts/check-image-digest-pins.py [ROOT] [--extra PATH]
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+
+IMAGE_REFERENCE_RE = re.compile(
+    r"""
+    (?P<registry>[A-Za-z0-9.-]+(?::[0-9]+)?)
+    /
+    (?P<name>[A-Za-z0-9_][A-Za-z0-9_./-]*?)
+    (?::(?P<tag>[^:\s"'`,;@)\]}]+))?
+    (?:@(?P<digest>[^\s"'`,;)\]}]+))?
+    (?=$|[\s"'`,;)\]}])
+    """,
+    re.VERBOSE,
+)
+IMAGE_FIELD_RE = re.compile(
+    r"""(?:^|[\s,{])["']?(?:image|container)["']?\s*:\s*["']?$""",
+    re.IGNORECASE,
+)
+IMAGE_ASSIGNMENT_RE = re.compile(
+    r"""(?:^|[\s,{])["']?(?:[A-Za-z_][A-Za-z0-9_-]*_)?IMAGE["']?\s*(?::=|=|:)\s*["']?$""",
+    re.IGNORECASE,
+)
+CONTAINER_COMMAND_RE = re.compile(r"\b(?:docker|podman|buildah|skopeo)\s+", re.IGNORECASE)
+CONTAINERFILE_COMMAND_RE = re.compile(r"^\s*(?:FROM\b|COPY\b.*--from=)", re.IGNORECASE)
+DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$", re.IGNORECASE)
+
+
+def _is_image_reference_line(line: str, path: Path) -> bool:
+    """Whether a line places references in a known container-image context."""
+    if path.name.startswith("Containerfile") and CONTAINERFILE_COMMAND_RE.match(line):
+        return True
+    for match in IMAGE_REFERENCE_RE.finditer(line):
+        prefix = line[: match.start()]
+        if (
+            IMAGE_FIELD_RE.search(prefix)
+            or IMAGE_ASSIGNMENT_RE.search(prefix)
+            or CONTAINER_COMMAND_RE.search(prefix)
+        ):
+            return True
+    return False
+
+
+def _check_file(path: Path, root: Path) -> list[str]:
+    violations = []
+    try:
+        relative_path = path.relative_to(root).as_posix()
+    except ValueError:
+        relative_path = str(path)
+
+    for line_number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        if line.lstrip().startswith("#") or not _is_image_reference_line(line, path):
+            continue
+        for match in IMAGE_REFERENCE_RE.finditer(line):
+            prefix = line[: match.start()]
+            if not (
+                IMAGE_FIELD_RE.search(prefix)
+                or IMAGE_ASSIGNMENT_RE.search(prefix)
+                or CONTAINER_COMMAND_RE.search(prefix)
+                or (
+                    path.name.startswith("Containerfile")
+                    and CONTAINERFILE_COMMAND_RE.match(line)
+                )
+            ):
+                continue
+            registry = match.group("registry").lower()
+            name = match.group("name")
+            reference = f"{registry}/{name}"
+            if match.group("tag"):
+                reference += f":{match.group('tag')}"
+            if reference.startswith("ghcr.io/tuna-os/"):
+                continue
+
+            digest = match.group("digest")
+            if digest and DIGEST_RE.fullmatch(digest):
+                continue
+            if digest:
+                reason = f"has invalid digest `@{digest}`"
+            else:
+                reason = "has no `@sha256:<64 hex>` digest"
+            violations.append(
+                f"{relative_path}:{line_number}: registry image `{reference}` {reason}"
+            )
+    return violations
+
+
+def _files_to_scan(root: Path, extra_files: list[str]) -> list[Path]:
+    files = set()
+    workflows = root / ".github/workflows"
+    if workflows.is_dir():
+        files.update(path for path in workflows.rglob("*") if path.is_file())
+
+    for path in (root / "Justfile",):
+        if path.is_file():
+            files.add(path)
+    just_dir = root / "just"
+    if just_dir.is_dir():
+        files.update(path for path in just_dir.glob("*.just") if path.is_file())
+    files.update(path for path in root.glob("Containerfile*") if path.is_file())
+
+    for extra in extra_files:
+        path = Path(extra)
+        if not path.is_absolute():
+            path = root / path
+        if not path.is_file():
+            raise FileNotFoundError(f"extra file does not exist: {extra}")
+        files.add(path)
+    return sorted(files)
+
+
+def check_directory(root: Path, extra_files: list[str] | None = None) -> list[str]:
+    """Return digest-pin violations in the configured files under root."""
+    root = Path(root).resolve()
+    violations = []
+    for path in _files_to_scan(root, extra_files or []):
+        violations.extend(_check_file(path, root))
+    return violations
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Require registry image references to pin a sha256 digest."
+    )
+    parser.add_argument(
+        "root",
+        nargs="?",
+        type=Path,
+        default=Path("."),
+        help="Repository root to scan (defaults to the current directory).",
+    )
+    parser.add_argument(
+        "--extra",
+        action="append",
+        default=[],
+        metavar="PATH",
+        help="Additional image-reference file to scan; may be supplied more than once.",
+    )
+    parser.add_argument("--json", action="store_true", help="Emit violations as JSON.")
+    parser.add_argument("--quiet", action="store_true", help="Suppress text output.")
+    args = parser.parse_args(argv)
+
+    root = args.root.resolve()
+    if not root.is_dir():
+        print(f"{root}: no such directory", file=sys.stderr)
+        return 2
+    try:
+        violations = check_directory(root, args.extra)
+    except (OSError, UnicodeError) as error:
+        print(f"ERROR: {error}", file=sys.stderr)
+        return 2
+
+    if args.json:
+        print(json.dumps({"violations": violations}))
+    elif not args.quiet:
+        if violations:
+            print(f"❌ {len(violations)} registry image reference(s) need a sha256 digest:")
+            for violation in violations:
+                print(f"  • {violation}")
+        else:
+            print("✅ All registry image references are pinned to sha256 digests.")
+    return 1 if violations else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

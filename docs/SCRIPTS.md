@@ -15,6 +15,7 @@ The established validation scripts below are dependency-free (written using Pyth
   - [1. `check-renovate-automerge-policy.py`](#1-check-renovate-automerge-policypy)
   - [2. `check-workflow-permissions.py`](#2-check-workflow-permissionspy)
   - [3. `check-workflow-action-pins.py`](#3-check-workflow-action-pinspy)
+  - [`check-image-digest-pins.py`](#check-image-digest-pinspy)
   - [4. `arch-plan.py`](#4-arch-planpy)
   - [5. `auto-qa-tuner.mjs`](#5-auto-qa-tunermjs)
   - [6. `roadmap-index.py`](#6-roadmap-indexpy)
@@ -32,6 +33,7 @@ The established validation scripts below are dependency-free (written using Pyth
 | [`check-renovate-automerge-policy.py`](#1-check-renovate-automerge-policypy) | Enforces that a repo's own `renovate.json` never turns on major automerge (only the shared preset does) | `scripts/` (synced to `project-starter/scripts/`) | `renovate-policy-check.yml` |
 | [`check-workflow-permissions.py`](#2-check-workflow-permissionspy) | Enforces top-level `permissions:` blocks in all workflow files | `scripts/` (synced to `project-starter/scripts/`) | `workflow-permissions-check.yml` |
 | [`check-workflow-action-pins.py`](#3-check-workflow-action-pinspy) | Enforces that external `uses:` action references are pinned to full 40-character commit SHAs | `scripts/` (synced to `project-starter/scripts/`) | `workflow-action-pin-check.yml` |
+| [`check-image-digest-pins.py`](#check-image-digest-pinspy) | Requires registry images in shared CI/build files to include a sha256 digest | `scripts/` | Downstream repositories invoke it from their own CI |
 | [`arch-plan.py`](#4-arch-planpy) | Validates architecture input matrix (`x86_64`, `aarch64`) for Flatpak packaging | `scripts/` | `arch-plan-check.yml` |
 | [`auto-qa-tuner.mjs`](#5-auto-qa-tunermjs) | Self-tunes QA gate threshold parameters based on workflow outcome observations | `scripts/` | None: run it by hand. `script-self-tests.yml` runs its tests |
 | [`roadmap-index.py`](#6-roadmap-indexpy) | Verifies and regenerates `ROADMAP-INDEX.md` inventory against live GitHub API data | `scripts/` | `roadmap-index-automation.yml` |
@@ -175,6 +177,30 @@ python3 scripts/test_check_workflow_action_pins.py
     ```yaml
     - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
     ```
+
+### `check-image-digest-pins.py`
+
+#### Purpose & Policy Background
+Requires registry image references to pin an immutable `@sha256:<64 hex>` digest. It scans workflow files under `.github/workflows/`, the root `Justfile`, `just/*.just`, and root `Containerfile*` files. Pass `--extra PATH` for repository-specific files such as a JSON image manifest. References under `ghcr.io/tuna-os/` are exempt.
+
+The script is a dependency-free text scanner rather than a YAML or shell parser. It recognizes image/container fields, image-variable assignments, common container CLI commands, and `FROM` / `COPY --from` Containerfile instructions.
+
+#### CLI Usage & Examples
+```bash
+# Scan the current repository
+python3 scripts/check-image-digest-pins.py
+
+# Include an extra repository-specific image manifest
+python3 scripts/check-image-digest-pins.py --extra shared/ci/frontends.json
+
+# Run unit tests
+python3 scripts/test_check_image_digest_pins.py
+```
+
+#### Exit Codes
+- `0`: Compliant — scanned registry image references have valid sha256 digests or are exempt TunaOS images.
+- `1`: Violation detected — a scanned reference has no digest or a malformed digest.
+- `2`: Usage or I/O error — the root is missing or an extra file cannot be read.
 
 ---
 

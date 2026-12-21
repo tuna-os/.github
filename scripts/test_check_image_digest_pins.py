@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+"""Tests for check-image-digest-pins.py."""
+
+import importlib.util
+import tempfile
+import unittest
+from pathlib import Path
+
+SCRIPT_PATH = Path(__file__).with_name("check-image-digest-pins.py")
+_spec = importlib.util.spec_from_file_location("image_digest_pins", SCRIPT_PATH)
+check = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(check)
+
+DIGEST = "sha256:" + "a" * 64
+
+
+class TestCheckDirectory(unittest.TestCase):
+    def test_scans_required_locations_and_extra_files(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / ".github/workflows").mkdir(parents=True)
+            (root / "just").mkdir()
+            (root / ".github/workflows/build.yml").write_text(
+                "jobs:\n  build:\n    container:\n"
+                "      image: registry.example/build:latest\n"
+                "    steps: []\n"
+            )
+            (root / "Justfile").write_text("build:\n  docker pull quay.io/acme/base\n")
+            (root / "just/check.just").write_text(
+                "test:\n  podman run registry.example/test:1.0\n"
+            )
+            (root / "Containerfile.dev").write_text(
+                "FROM docker.io/library/alpine:3.20\n"
+            )
+            (root / "shared/ci").mkdir(parents=True)
+            (root / "shared/ci/frontends.json").write_text(
+                '{"image": "ghcr.io/acme/installer:stable"}\n'
+            )
+            (root / "unscanned.txt").write_text(
+                "image: registry.example/not-scanned:latest\n"
+            )
+
+            violations = check.check_directory(
+                root, extra_files=["shared/ci/frontends.json"]
+            )
+
+        self.assertEqual(len(violations), 5)
+        self.assertTrue(any("build.yml:4" in item for item in violations))
+        self.assertTrue(any("Justfile:2" in item for item in violations))
+        self.assertTrue(any("check.just:2" in item for item in violations))
+        self.assertTrue(any("Containerfile.dev:1" in item for item in violations))
+        self.assertTrue(any("frontends.json:1" in item for item in violations))
+
+    def test_accepts_valid_sha256_digest(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "Containerfile").write_text(
+                f"FROM registry.example/base:1.2@{DIGEST}\n"
+            )
+            self.assertEqual(check.check_directory(root), [])
+
+    def test_accepts_tagless_pin_and_checks_copy_from(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "Containerfile").write_text(
+                f"FROM registry.example/base@{DIGEST}\n"
+                "COPY --from=registry.example/stage:latest /out /out\n"
+            )
+            violations = check.check_directory(root)
+        self.assertEqual(len(violations), 1)
+        self.assertIn("registry.example/stage:latest", violations[0])
+
+    def test_checks_image_assignments_with_variable_tags(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "Justfile").write_text(
+                "BASE_IMAGE := registry.example/base:${{ vars.BASE_TAG }}\n"
+            )
+            violations = check.check_directory(root)
+        self.assertEqual(len(violations), 1)
+        self.assertIn("Justfile:1", violations[0])
+
+    def test_checks_yaml_image_environment_keys(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            workflows = root / ".github/workflows"
+            workflows.mkdir(parents=True)
+            (workflows / "build.yml").write_text(
+                "jobs:\n  build:\n    env:\n"
+                "      BASE_IMAGE: registry.example/base:latest\n"
+            )
+            violations = check.check_directory(root)
+        self.assertEqual(len(violations), 1)
+        self.assertIn("build.yml:4", violations[0])
+
+    def test_rejects_malformed_digest(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "Containerfile").write_text(
+                "FROM registry.example/base:1.2@sha256:abc\n"
+            )
+            violations = check.check_directory(root)
+        self.assertEqual(len(violations), 1)
+
+    def test_exempts_tuna_os_ghcr_images(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "Containerfile").write_text(
+                "FROM ghcr.io/tuna-os/base:latest\n"
+            )
+            self.assertEqual(check.check_directory(root), [])
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

@@ -137,6 +137,43 @@ def main() -> int:
     if not policy.check(preset):
         failures.append("  - default.json (the shared preset) no longer automerges major updates; change this test if that is intended")
 
+    digest_managers = [
+        manager
+        for manager in preset.get("customManagers", [])
+        if manager.get("customType") == "regex"
+        and manager.get("datasourceTemplate") == "docker"
+    ]
+    if len(digest_managers) != 1:
+        failures.append(
+            "  - default.json must define one regex custom manager for Docker image digests"
+        )
+    elif not all(
+        required in "\n".join(digest_managers[0].get("matchStrings", []))
+        for required in ("depName", "currentDigest")
+    ):
+        failures.append(
+            "  - default.json image digest manager must extract depName and currentDigest"
+        )
+
+    digest_rules = [
+        rule
+        for rule in preset.get("packageRules", [])
+        if rule.get("matchManagers") == ["custom.regex"]
+        and rule.get("matchUpdateTypes") == ["digest"]
+    ]
+    if len(digest_rules) != 1:
+        failures.append(
+            "  - default.json must have one custom-regex digest rule that disables automerge"
+        )
+    else:
+        rule = digest_rules[0]
+        if rule.get("automerge") is not False:
+            failures.append("  - custom-regex image digest updates must not automerge")
+        if "minimumReleaseAge" not in rule or rule["minimumReleaseAge"] is not None:
+            failures.append(
+                "  - custom-regex image digest updates must set minimumReleaseAge to null"
+            )
+
     # Minor and patch updates merge themselves, so the preset must hold a new
     # registry release back before Renovate raises it. Only a rule that
     # matches on the datasource alone counts: a rule with one more matcher
