@@ -530,6 +530,22 @@ jobs:
         self.assertEqual(len(findings), 1)
         self.assertIn("downloaded", findings[0].lower())
 
+    def test_relative_interpreter_execution_across_steps(self):
+        text = """\
+jobs:
+  build:
+    permissions:
+      packages: write
+    steps:
+      - run: curl -fsSLo tool https://example.invalid/tool
+      - run: curl -fsSLo other-tool https://example.invalid/other-tool
+      - run: bash ./tool
+      - run: python3 ./other-tool
+"""
+        findings = self.scan_repository(text)
+        self.assertEqual(len(findings), 2)
+        self.assertTrue(all("downloaded" in finding.lower() for finding in findings))
+
     def test_write_enabled_job_reports_cat_of_downloaded_code_piped_to_shell_across_steps(self):
         text = """\
 jobs:
