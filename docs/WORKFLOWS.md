@@ -152,10 +152,13 @@ After adding `.github/declared-checks.yml`, it can opt into enforcement with
 `with: { blocking: true }`. A missing baseline file means no checks are
 baselined or skipped.
 
-**Notes.** Checks run only when their tool is available; a missing executable
-is reported as a failed check. The default report-only mode always passes
-suite failures. Baseline entries apply to a check ID across the repository,
-including multiple Go modules or config directories.
+**Notes.** The workflow installs pinned versions of Ruff, ESLint, oxlint, and
+golangci-lint before discovery. Project-local ESLint binaries take precedence
+over the installed version. A missing executable, including one unavailable
+after a setup failure, is reported as a failed check. The default report-only
+mode passes suite failures and discovery errors. Baseline entries apply to a
+check ID across the repository, including multiple Go modules or config
+directories.
 
 ### reusable-ci-contract.yml
 

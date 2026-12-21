@@ -81,6 +81,51 @@ class DeclaredChecksTests(unittest.TestCase):
             self.assertIn("ruff", {check["id"] for check in checks})
             self.assertIn("eslint", {check["id"] for check in checks})
 
+    def test_invalid_utf8_config_files_are_reported(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "pyproject.toml").write_bytes(b"\xff")
+            (root / "Makefile").write_bytes(b"\xff")
+
+            checks, errors = self.checks.discover_checks(root)
+
+            self.assertEqual(checks, [])
+            self.assertEqual(len(errors), 2)
+            self.assertTrue(any("pyproject.toml" in error for error in errors))
+            self.assertTrue(any("Makefile" in error for error in errors))
+
+            summary = root / "summary.md"
+            environment = {
+                "DECLARED_CHECKS_BASELINE": ".github/declared-checks.yml",
+                "DECLARED_CHECKS_BLOCKING": "false",
+                "GITHUB_STEP_SUMMARY": str(summary),
+            }
+            with chdir(root), patch.dict(os.environ, environment), redirect_stderr(
+                io.StringIO()
+            ):
+                self.assertEqual(self.checks.main(), 0)
+                self.assertIn("pyproject.toml", summary.read_text(encoding="utf-8"))
+                os.environ["DECLARED_CHECKS_BLOCKING"] = "true"
+                self.assertEqual(self.checks.main(), 1)
+
+    def test_uses_project_local_eslint_binary(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / ".eslintrc.json").touch()
+            local_bin = root / "node_modules/.bin"
+            local_bin.mkdir(parents=True)
+            eslint = local_bin / "eslint"
+            eslint.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            eslint.chmod(0o755)
+            checks, _ = self.checks.discover_checks(root)
+            check = next(check for check in checks if check["id"] == "eslint")
+
+            with redirect_stdout(io.StringIO()):
+                code, detail = self.checks.run_check(check)
+
+            self.assertEqual(code, 0)
+            self.assertEqual(detail, "")
+
     def test_paperwm_node_test_requires_no_package_test_script(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

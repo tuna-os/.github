@@ -28,6 +28,22 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Install declared lint tools
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          tool_prefix="$RUNNER_TEMP/declared-checks-tools"
+          mkdir -p "$tool_prefix/bin"
+          echo "$RUNNER_TEMP/declared-checks-venv/bin" >> "$GITHUB_PATH"
+          echo "$tool_prefix/bin" >> "$GITHUB_PATH"
+          python3 -m venv "$RUNNER_TEMP/declared-checks-venv"
+          "$RUNNER_TEMP/declared-checks-venv/bin/python" -m pip install \
+            --disable-pip-version-check 'ruff==0.17.8'
+          npm install --global --prefix "$tool_prefix" \
+            'eslint@9.39.5' 'oxlint@1.98.0'
+          GOBIN="$tool_prefix/bin" \
+            go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
+
       - name: Detect and run declared checks
         env:
           DECLARED_CHECKS_BLOCKING: ${{ inputs.blocking }}
@@ -59,22 +75,55 @@ jobs:
               checks = []
               errors = []
 
-              def add(check_id, command, cwd=root):
-                  checks.append({
+              def add(check_id, command, cwd=root, local_bins=(), env=None):
+                  check = {
                       "id": check_id,
                       "command": command,
                       "cwd": cwd,
-                  })
+                  }
+                  if local_bins:
+                      check["local_bins"] = local_bins
+                  if env:
+                      check["env"] = env
+                  checks.append(check)
 
-              if project_files(root, "ruff.toml") or any(
-                  re.search(r"^\s*\[tool\.ruff(?:\.[^]]+)?\]\s*(?:#.*)?$",
-                            path.read_text(encoding="utf-8"), re.MULTILINE)
-                  for path in project_files(root, "pyproject.toml")
-              ):
+              has_ruff_config = bool(project_files(root, "ruff.toml"))
+              for path in project_files(root, "pyproject.toml"):
+                  try:
+                      text = path.read_text(encoding="utf-8")
+                  except (OSError, UnicodeError) as error:
+                      errors.append(f"could not inspect {path}: {error}")
+                      continue
+                  if re.search(
+                      r"^\s*\[tool\.ruff(?:\.[^]]+)?\]\s*(?:#.*)?$",
+                      text,
+                      re.MULTILINE,
+                  ):
+                      has_ruff_config = True
+              if has_ruff_config:
                   add("ruff", ["ruff", "check"])
 
-              if project_files(root, ".eslintrc*") or project_files(root, "eslint.config.*"):
-                  add("eslint", ["eslint", "."])
+              eslint_configs = (
+                  project_files(root, ".eslintrc*")
+                  + project_files(root, "eslint.config.*")
+              )
+              if eslint_configs:
+                  local_bins = {root / "node_modules/.bin"}
+                  local_bins.update(
+                      path.parent / "node_modules/.bin" for path in eslint_configs
+                  )
+                  has_flat_config = any(
+                      path.name.startswith("eslint.config.") for path in eslint_configs
+                  )
+                  env = {}
+                  if not has_flat_config:
+                      env["ESLINT_USE_FLAT_CONFIG"] = "false"
+                  add(
+                      "eslint",
+                      ["eslint", "."],
+                      local_bins=sorted(local_bins),
+                      env=env,
+                  )
               if project_files(root, ".oxlintrc.json"):
                   add("oxlint", ["oxlint", "."])
 
@@ -118,10 +167,14 @@ jobs:
                   add("node-test", ["node", "--test", "tests/"])
 
               makefile = root / "Makefile"
-              if makefile.is_file() and re.search(
-                  r"^check\s*:", makefile.read_text(encoding="utf-8"), re.MULTILINE
-              ):
-                  add("make-check", ["make", "check"])
+              if makefile.is_file():
+                  try:
+                      text = makefile.read_text(encoding="utf-8")
+                  except (OSError, UnicodeError) as error:
+                      errors.append(f"could not inspect {makefile}: {error}")
+                  else:
+                      if re.search(r"^check\s*:", text, re.MULTILINE):
+                          add("make-check", ["make", "check"])
               return checks, errors
 
           def load_baseline(path):
@@ -153,10 +206,17 @@ jobs:
 
           def run_check(check):
               command = check["command"]
-              if shutil.which(command[0]) is None:
+              env = os.environ.copy()
+              local_bins = check.get("local_bins", [])
+              if local_bins:
+                  env["PATH"] = os.pathsep.join(
+                      [*(str(path) for path in local_bins), env.get("PATH", "")]
+                  )
+              env.update(check.get("env", {}))
+              if shutil.which(command[0], path=env.get("PATH")) is None:
                   return 127, f"required command not found: {command[0]}"
               print(f"::group::{check['id']}: {' '.join(command)}")
-              result = subprocess.run(command, cwd=check["cwd"], check=False)
+              result = subprocess.run(command, cwd=check["cwd"], check=False, env=env)
               print("::endgroup::")
               return result.returncode, ""
 
