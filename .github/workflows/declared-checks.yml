@@ -109,6 +109,12 @@ jobs:
                   names.add(path.name[:-len(".test.mjs")])
               return {name for name in names if name}
 
+          def references_test_module(text, names):
+              return any(
+                  re.search(rf"(?<!\w){re.escape(name)}(?!\w)", text)
+                  for name in names
+              )
+
           def discover_checks(root, baseline=None):
               checks = []
               errors = []
@@ -244,9 +250,8 @@ jobs:
               ]
               recipe_text = "\n".join(recipe_blocks)
               if any(
-                  name in recipe_text
+                  references_test_module(recipe_text, test_module_names(path))
                   for path in test_files
-                  for name in test_module_names(path)
               ):
                   workflow_text = []
                   workflows_dir = root / ".github/workflows"
@@ -269,8 +274,8 @@ jobs:
                           fnmatch.fnmatchcase(relative, pattern)
                           for pattern in allowed
                       )
-                      is_referenced = any(
-                          name in references for name in test_module_names(path)
+                      is_referenced = references_test_module(
+                          references, test_module_names(path)
                       )
                       if not is_allowed and not is_referenced:
                           findings.append(relative)

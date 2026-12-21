@@ -264,6 +264,24 @@ class DeclaredChecksTests(unittest.TestCase):
                     "tests/test_orphan.py", summary.read_text(encoding="utf-8")
                 )
 
+    def test_unreferenced_tests_does_not_match_short_names_inside_other_words(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            tests = root / "tests"
+            tests.mkdir()
+            (tests / "test_smoke.py").touch()
+            (tests / "test_it.py").touch()
+            (root / "Makefile").write_text(
+                "check:\n\tpython -m unittest tests.test_smoke\n",
+                encoding="utf-8",
+            )
+
+            checks, errors = self.checks.discover_checks(root)
+
+            self.assertEqual(errors, [])
+            check = next(check for check in checks if check["id"] == "unreferenced-tests")
+            self.assertEqual(check["findings"], ["tests/test_it.py"])
+
     def test_unreferenced_tests_accepts_workflow_references(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
