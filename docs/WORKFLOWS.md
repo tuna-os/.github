@@ -116,6 +116,12 @@ top-level `make check` target. When a top-level Makefile or justfile `check:`
 recipe names test modules, it also reports test files that neither the recipe
 nor a workflow references. Results are written to the job summary.
 
+A test file counts as referenced when a command names its filename or dotted
+module path, or when a recognised test runner is given its short name or a
+matching glob. Whole-suite commands (`pytest tests/`, `go test ./...`) do not
+count for the files they run; list those files under `allow`. Only a plain
+`check:` recipe is read, not `@check:`, `check *args:` or its prerequisites.
+
 **Inputs.**
 
 | Input | Type | Required | Default | When to change it |

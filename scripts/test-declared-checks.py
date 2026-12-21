@@ -380,6 +380,122 @@ class DeclaredChecksTests(unittest.TestCase):
                 ["tests/orphan.test.mjs"],
             )
 
+    def unreferenced_findings(self, recipe, files, workflow=None):
+        """Return the unreferenced-tests findings, or None when not discovered."""
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "tests").mkdir()
+            for name in files:
+                (root / "tests" / name).touch()
+            (root / "Makefile").write_text(recipe, encoding="utf-8")
+            if workflow is not None:
+                workflows = root / ".github/workflows"
+                workflows.mkdir(parents=True)
+                (workflows / "ci.yml").write_text(workflow, encoding="utf-8")
+            checks, errors = self.checks.discover_checks(root)
+            self.assertEqual(errors, [])
+            return next(
+                (
+                    check["findings"]
+                    for check in checks
+                    if check["id"] == "unreferenced-tests"
+                ),
+                None,
+            )
+
+    def test_unreferenced_tests_joins_backslash_continuations(self):
+        files = ("test_a.py", "test_b.py", "test_c.py")
+        for command in (
+            "python3 -m unittest \\\n{0}tests.test_a \\\n{0}tests.test_b\n",
+            "python3 -m unittest tests.test_a \\\n{0}tests.test_b\n",
+            "cd tests && python3 -m unittest \\\n{0}test_a \\\n{0}test_b\n",
+        ):
+            with self.subTest(command=command, source="recipe"):
+                self.assertEqual(
+                    self.unreferenced_findings(
+                        "check:\n\t" + command.format("\t\t"), files
+                    ),
+                    ["tests/test_c.py"],
+                )
+            with self.subTest(command=command, source="workflow"):
+                self.assertEqual(
+                    self.unreferenced_findings(
+                        "check:\n\tpytest tests/test_smoke.py\n",
+                        (*files, "test_smoke.py"),
+                        "jobs:\n  test:\n    steps:\n      - run: |\n          "
+                        + command.format(" " * 12),
+                    ),
+                    ["tests/test_c.py"],
+                )
+
+    def test_unreferenced_tests_accepts_prefixed_commands(self):
+        for command in (
+            "$(PYTHON) -m unittest tests.test_a",
+            "$(PYTHON) -m unittest test_a",
+            "uv run pytest tests/test_a.py",
+            "uv run pytest tests/test_a*.py",
+            "-pytest tests/test_a.py",
+            "@-pytest tests/test_a.py",
+            "xvfb-run pytest tests/test_a.py",
+            "python3 -W error -m unittest tests.test_a",
+        ):
+            with self.subTest(command=command, source="recipe"):
+                self.assertEqual(
+                    self.unreferenced_findings(
+                        f"check:\n\t{command}\n", ("test_a.py", "test_c.py")
+                    ),
+                    ["tests/test_c.py"],
+                )
+            with self.subTest(command=command, source="workflow"):
+                self.assertEqual(
+                    self.unreferenced_findings(
+                        "check:\n\tpytest tests/test_smoke.py\n",
+                        ("test_smoke.py", "test_a.py", "test_c.py"),
+                        "jobs:\n  test:\n    steps:\n"
+                        f"      - run: |\n          {command}\n",
+                    ),
+                    ["tests/test_c.py"],
+                )
+
+    def test_unreferenced_tests_accepts_block_scalar_headers(self):
+        for header in ("|  # comment", "|2-", "|-2", ">+ # comment"):
+            with self.subTest(header=header):
+                self.assertEqual(
+                    self.unreferenced_findings(
+                        "check:\n\tpytest tests/test_smoke.py\n",
+                        ("test_smoke.py", "test_a.py", "test_c.py"),
+                        "jobs:\n  test:\n    steps:\n"
+                        f"      - run: {header}\n"
+                        "          pytest tests/test_a.py\n",
+                    ),
+                    ["tests/test_c.py"],
+                )
+
+    def test_unreferenced_tests_ignores_comments_and_other_step_keys(self):
+        self.assertEqual(
+            self.unreferenced_findings(
+                "check:  ## not tests/test_d.py\n"
+                "\tpytest tests/test_a.py  # not tests/test_b.py\n"
+                "\t# python -m unittest tests.test_b \\\n",
+                ("test_a.py", "test_b.py", "test_c.py", "test_d.py"),
+                "jobs:\n  test:\n    steps:\n"
+                "      - run: |\n"
+                "          echo hello\n"
+                "        env:\n"
+                "          SKIPPED: tests/test_c.py\n",
+            ),
+            ["tests/test_b.py", "tests/test_c.py", "tests/test_d.py"],
+        )
+
+    def test_unreferenced_tests_does_not_match_the_runner_itself(self):
+        self.assertEqual(
+            self.unreferenced_findings(
+                "check:\n\tpython -m unittest tests.test_a\n",
+                ("test_a.py", "test_unittest.py"),
+            ),
+            ["tests/test_unittest.py"],
+        )
+
     def test_unreferenced_tests_accepts_recipe_and_workflow_globs(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
