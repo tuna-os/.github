@@ -27,6 +27,23 @@ class TestWorkflowReferences(unittest.TestCase):
         self.assertEqual([(ref.ref, ref.line, ref.kind) for ref in refs],
                          [("refs/heads/stable", 10, "branch")])
 
+    def test_multiline_branch_reference_reports_match_line(self):
+        text = (FIXTURES / "multiline-branch.yml").read_text(encoding="utf-8")
+        for indicator in (">-", "|"):
+            with self.subTest(indicator=indicator):
+                refs = check.workflow_refs(text.replace("if: >-", f"if: {indicator}"))
+                self.assertEqual(
+                    [(ref.ref, ref.line, ref.kind) for ref in refs],
+                    [("refs/heads/stable", 5, "branch")],
+                )
+
+    def test_sequence_item_multiline_branch_reference_reports_match_line(self):
+        text = (FIXTURES / "sequence-multiline-branch.yml").read_text(encoding="utf-8")
+        self.assertEqual(
+            [(ref.ref, ref.line, ref.kind) for ref in check.workflow_refs(text)],
+            [("refs/heads/stable", 6, "branch")],
+        )
+
     def test_tag_reference_is_checked_without_write_scope(self):
         tags = (FIXTURES / "tags.yml").read_text(encoding="utf-8")
         readonly = (FIXTURES / "read-only.yml").read_text(encoding="utf-8")
