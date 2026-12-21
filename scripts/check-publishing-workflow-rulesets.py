@@ -221,7 +221,8 @@ def scan_repository(repository: str, api_call: Callable[[str], Any]) -> list[str
         if not isinstance(content, dict) or content.get("encoding") != "base64":
             raise ScanError(f"{path}: expected base64 file content")
         try:
-            text = base64.b64decode(content["content"], validate=True).decode("utf-8")
+            encoded = re.sub(r"\s", "", content["content"])
+            text = base64.b64decode(encoded, validate=True).decode("utf-8")
         except (KeyError, ValueError, UnicodeDecodeError) as error:
             raise ScanError(f"{path}: invalid base64 workflow content: {error}") from error
         findings.extend(check_workflow(repository, name, text, api_call))

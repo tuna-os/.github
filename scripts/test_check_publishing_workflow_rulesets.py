@@ -133,6 +133,24 @@ class TestRepositoryScan(unittest.TestCase):
         self.assertIn("build.yml:10: refs/heads/stable", findings[0])
         self.assertEqual(len(endpoints), 3)
 
+    def test_scans_workflow_content_with_wrapped_base64(self):
+        import base64
+
+        workflow = (FIXTURES / "branch.yml").read_bytes()
+        encoded = base64.b64encode(workflow).decode("ascii")
+        wrapped = "\n".join(encoded[index:index + 76] for index in range(0, len(encoded), 76))
+
+        def api(endpoint):
+            if endpoint.endswith("/contents/.github/workflows"):
+                return [{"name": "build.yml", "type": "file"}]
+            if endpoint.endswith("/contents/.github/workflows/build.yml"):
+                return {"encoding": "base64", "content": wrapped}
+            return RULESETS["empty"]
+
+        findings = check.scan_repository("tuna-os/repo", api)
+        self.assertEqual(len(findings), 1)
+        self.assertIn("build.yml:10: refs/heads/stable", findings[0])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
