@@ -1,0 +1,8 @@
+{
+  "name": "declared-checks-tools",
+  "private": true,
+  "dependencies": {
+    "eslint": "9.39.5",
+    "oxlint": "1.98.0"
+  }
+}

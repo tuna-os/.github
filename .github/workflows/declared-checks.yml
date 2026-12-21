@@ -34,13 +34,17 @@ jobs:
           set -euo pipefail
           tool_prefix="$RUNNER_TEMP/declared-checks-tools"
           mkdir -p "$tool_prefix/bin"
-          echo "$RUNNER_TEMP/declared-checks-venv/bin" >> "$GITHUB_PATH"
-          echo "$tool_prefix/bin" >> "$GITHUB_PATH"
+          {
+            echo "$RUNNER_TEMP/declared-checks-venv/bin"
+            echo "$tool_prefix/node_modules/.bin"
+            echo "$tool_prefix/bin"
+          } >> "$GITHUB_PATH"
           python3 -m venv "$RUNNER_TEMP/declared-checks-venv"
           "$RUNNER_TEMP/declared-checks-venv/bin/python" -m pip install \
             --disable-pip-version-check 'ruff==0.17.8'
-          npm install --global --prefix "$tool_prefix" \
-            'eslint@9.39.5' 'oxlint@1.98.0'
+          cp .github/workflows/declared-checks-tools/package.json \
+            .github/workflows/declared-checks-tools/package-lock.json "$tool_prefix/"
+          npm ci --prefix "$tool_prefix" --no-audit --no-fund
           GOBIN="$tool_prefix/bin" \
             go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
 

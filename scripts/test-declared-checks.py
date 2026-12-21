@@ -37,6 +37,20 @@ class DeclaredChecksTests(unittest.TestCase):
     def setUpClass(cls):
         cls.checks = load_workflow_script()
 
+    def test_installs_node_tools_from_committed_lockfile(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        tool_dir = ROOT / ".github/workflows/declared-checks-tools"
+        manifest = json.loads((tool_dir / "package.json").read_text(encoding="utf-8"))
+
+        self.assertIn("npm ci --prefix", workflow)
+        self.assertNotIn("npm install", workflow)
+        self.assertIn("package-lock.json \"$tool_prefix/\"", workflow)
+        self.assertEqual(
+            set(manifest["dependencies"]),
+            {"eslint", "oxlint"},
+        )
+        self.assertTrue((tool_dir / "package-lock.json").is_file())
+
     def test_discovers_declared_check_types(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
