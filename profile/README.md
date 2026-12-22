@@ -21,7 +21,7 @@ TunaOS builds desktop operating systems as [bootc](https://containers.github.io/
 |---|---|
 | Want to help without code | [**Donate time with your AI CLI**](https://hub.tunaos.org/#contribute) — use the hub's existing round-robin setup |
 | Run Windows and want to try Linux | [**Escape Hatch**](https://tunaos.org/docs/media-writer) — moves a Windows, macOS or Linux PC to TunaOS, or writes a USB installer |
-| Want an ISO to install | [**Download**](https://tunaos.org/download) — live ISOs for every published image |
+| Want to install on a PC | [**Install TunaOS**](https://tunaos.org/download) — make a USB installer with Escape Hatch, or build the ISO in your browser |
 | Already run bootc | `sudo bootc switch ghcr.io/tuna-os/albacore:gnome` |
 | Want the applications, on any distribution | [**Flatpaks**](https://tunaos.org/flatpak) — the office suite, terminals, a file manager, a Homebrew front end |
 | Want to build your own media | [**ISO builder**](https://tunaos.org/iso-builder) — builds a live ISO in the browser |
@@ -51,7 +51,7 @@ Each is one base distribution with a choice of desktop.
 | [**Skipjack**](https://tunaos.org/skipjack) | CentOS Stream 10 | A preview of where Enterprise Linux is going |
 | [**Bonito**](https://tunaos.org/bonito) | Fedora 44 | The latest packages and kernel |
 
-Other bases — Ubuntu, Arch, Debian, openSUSE, Gentoo, RHEL and the rolling-release siblings — are published too: see [all variants](https://tunaos.org/variants) and the [build matrix](https://tunaos.org/matrix), which shows what is built and what has a live ISO. Tags combine a desktop with an optional hardware suffix:
+Other bases — Ubuntu, Arch, Debian, openSUSE, Gentoo, RHEL and the rolling-release siblings — are published too: see [all variants](https://tunaos.org/variants) and the [build matrix](https://tunaos.org/matrix), which shows what is built. Tags combine a desktop with an optional hardware suffix:
 
 ```
 ghcr.io/tuna-os/yellowfin:gnome
