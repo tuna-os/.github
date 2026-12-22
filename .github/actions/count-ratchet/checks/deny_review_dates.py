@@ -29,7 +29,10 @@ def findings(path):
     bad, expired = [], []
     for entry in entries:
         if isinstance(entry, str):
-            bad.append(f"{path}: {entry}: bare id, needs {{ id, reason = \"...; review by YYYY-MM-DD\" }}")
+            bad.append(
+                f"{path}: {entry}: bare id, "
+                "needs { id, reason = \"...; review by YYYY-MM-DD\" }"
+            )
             continue
         ident = entry.get("id") or entry.get("crate") or "?"
         reason = entry.get("reason") or ""

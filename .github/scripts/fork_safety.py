@@ -27,7 +27,6 @@ import sys
 from pathlib import Path
 
 import yaml
-
 from workflow_introspector import get_triggers, load_workflow
 
 DEFAULT_WORKFLOWS_DIR = ".github/workflows"
@@ -103,7 +102,9 @@ def _check_workflow(wf: Path):
             if "permissions" not in (body or {}) and "uses" not in (body or {})
         ]
         if missing:
-            violations.append(f"{wf.name}: jobs {missing} lack explicit `permissions:` declaration.")
+            violations.append(
+                f"{wf.name}: jobs {missing} lack explicit `permissions:` declaration."
+            )
 
     # 2. pull_request_target runs untrusted code with the secret store attached.
     if "pull_request_target" in get_triggers(doc):
@@ -127,20 +128,29 @@ def _check_workflow(wf: Path):
             if not needs_write and not secrets:
                 continue
             cond = str(step.get("if", ""))
-            step_text = cond + "\n" + yaml.dump(step.get("env") or {}) + "\n" + str(step.get("run", ""))
+            env_text = yaml.dump(step.get("env") or {})
+            step_text = cond + "\n" + env_text + "\n" + str(step.get("run", ""))
             guarded_by_preflight = any(f"steps.{sid}.outputs" in cond for sid in aware_ids)
-            if job_guard or guarded_by_preflight or is_fork_aware(step_text) or step.get("continue-on-error"):
+            if (
+                job_guard
+                or guarded_by_preflight
+                or is_fork_aware(step_text)
+                or step.get("continue-on-error")
+            ):
                 continue
             what = "secrets " + ",".join(sorted(set(secrets))) if secrets else "a write action"
             violations.append(
-                f"{wf.name}: job {job_id!r} step {step.get('name', '?')!r} uses {what} without fork guard"
+                f"{wf.name}: job {job_id!r} step {step.get('name', '?')!r} "
+                f"uses {what} without fork guard"
             )
     return violations
 
 
 def parse_args(argv):
     parser = argparse.ArgumentParser(description="Check pull_request workflows for fork safety.")
-    parser.add_argument("--workflows-dir", default=os.environ.get("WORKFLOWS_DIR", DEFAULT_WORKFLOWS_DIR))
+    parser.add_argument(
+        "--workflows-dir", default=os.environ.get("WORKFLOWS_DIR", DEFAULT_WORKFLOWS_DIR)
+    )
     return parser.parse_args(argv)
 
 

@@ -44,7 +44,9 @@ class CodecovUploadCheck(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(textwrap.dedent(text), encoding="utf-8")
 
-    def run_check(self, *, enforce: bool, config: str = "codecov.yml") -> subprocess.CompletedProcess:
+    def run_check(
+        self, *, enforce: bool, config: str = "codecov.yml"
+    ) -> subprocess.CompletedProcess:
         return subprocess.run(
             ["bash", "check.sh"],
             cwd=self.root,

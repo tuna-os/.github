@@ -27,7 +27,14 @@ CASES: list[tuple[str, dict, bool]] = [
     # (name, config, expect_violation)
     (
         "minor+patch automerge is allowed (the whole point of the change)",
-        {"packageRules": [{"matchUpdateTypes": ["minor", "patch", "pin", "pinDigest", "digest"], "automerge": True}]},
+        {
+            "packageRules": [
+                {
+                    "matchUpdateTypes": ["minor", "patch", "pin", "pinDigest", "digest"],
+                    "automerge": True,
+                }
+            ]
+        },
         False,
     ),
     (
@@ -57,7 +64,15 @@ CASES: list[tuple[str, dict, bool]] = [
     ),
     (
         "a package-scoped major automerge is still caught",
-        {"packageRules": [{"matchPackageNames": ["left-pad"], "matchUpdateTypes": ["major"], "automerge": True}]},
+        {
+            "packageRules": [
+                {
+                    "matchPackageNames": ["left-pad"],
+                    "matchUpdateTypes": ["major"],
+                    "automerge": True,
+                }
+            ]
+        },
         True,
     ),
     (
@@ -72,7 +87,15 @@ CASES: list[tuple[str, dict, bool]] = [
     ),
     (
         "minor automerge scoped to one package is allowed",
-        {"packageRules": [{"matchPackageNames": ["serde"], "matchUpdateTypes": ["minor"], "automerge": True}]},
+        {
+            "packageRules": [
+                {
+                    "matchPackageNames": ["serde"],
+                    "matchUpdateTypes": ["minor"],
+                    "automerge": True,
+                }
+            ]
+        },
         False,
     ),
 ]
@@ -126,7 +149,9 @@ def main() -> int:
         got = policy.check(config)
         if bool(got) != expect_violation:
             failures.append(
-                f"  - {name}\n      expected {'a violation' if expect_violation else 'no violation'}, got {got or 'none'}"
+                f"  - {name}\n"
+                f"      expected {'a violation' if expect_violation else 'no violation'}, "
+                f"got {got or 'none'}"
             )
 
     # The shared preset is the one place major auto-merge is switched on
@@ -136,7 +161,10 @@ def main() -> int:
 
     preset = json.loads((repo_root / "default.json").read_text(encoding="utf-8"))
     if not policy.check(preset):
-        failures.append("  - default.json (the shared preset) no longer automerges major updates; change this test if that is intended")
+        failures.append(
+            "  - default.json (the shared preset) no longer automerges major updates; "
+            "change this test if that is intended"
+        )
 
     digest_managers = [
         manager
@@ -213,14 +241,20 @@ def main() -> int:
             )
 
     go_line_rule = {
-        "description": "Keep the go line of go.mod on the current patch release. setup-go installs exactly this version for release builds.",
+        "description": (
+            "Keep the go line of go.mod on the current patch release. "
+            "setup-go installs exactly this version for release builds."
+        ),
         "matchManagers": ["gomod"],
         "matchDepNames": ["go"],
         "matchDepTypes": ["golang"],
         "rangeStrategy": "bump",
     }
     if go_line_rule not in preset.get("packageRules", []):
-        failures.append("  - default.json has no package rule to bump the go.mod go line to the current patch release")
+        failures.append(
+            "  - default.json has no package rule to bump the go.mod go line "
+            "to the current patch release"
+        )
 
     maintenance = preset.get("lockFileMaintenance", {})
     if (

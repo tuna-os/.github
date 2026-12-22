@@ -216,9 +216,13 @@ class TestForkSafety(unittest.TestCase):
         self.assertEqual(violations, [])
 
     def test_main_returns_exit_code(self):
+        header = (
+            "on: pull_request\npermissions:\n  contents: read\njobs:\n  b:\n"
+            "    permissions:\n      contents: read\n    runs-on: ubuntu-latest\n    steps:\n"
+        )
         for name, text in {
-            "ok.yml": "on: pull_request\npermissions:\n  contents: read\njobs:\n  b:\n    permissions:\n      contents: read\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n",
-            "bad.yml": "on: pull_request\npermissions:\n  contents: read\njobs:\n  b:\n    permissions:\n      contents: read\n    runs-on: ubuntu-latest\n    steps:\n      - run: git push https://x@github.com/o/r.git\n",
+            "ok.yml": header + "      - run: echo\n",
+            "bad.yml": header + "      - run: git push https://x@github.com/o/r.git\n",
         }.items():
             self.write(name, text)
         os.environ["WORKFLOWS_DIR"] = str(self.workflows)

@@ -21,7 +21,6 @@ import sys
 from pathlib import Path
 
 import yaml
-
 from workflow_introspector import is_reachable, load_workflows
 
 DEFAULT_CRITERIA_PATH = ".github/green-criteria.yml"
@@ -75,7 +74,9 @@ def _check_criteria(criteria, workflows):
         gates = criterion.get("gates")
         if not gates:
             if criterion.get("asserted_by"):
-                violations.append(f"{cid}: asserted_by names something but there is no `gates` block")
+                violations.append(
+                    f"{cid}: asserted_by names something but there is no `gates` block"
+                )
             continue
         if FRESHNESS_KEY not in criterion:
             violations.append(f"{cid}: missing freshness_sla_days")
@@ -108,14 +109,20 @@ def _check_criteria(criteria, workflows):
                 if verdict_step:
                     step_names = [s.get("name") for s in (job.get("steps") or []) if s.get("name")]
                     if verdict_step not in step_names:
-                        violations.append(f"{cid}: {wf}:{job_id} has no step named {verdict_step!r}")
+                        violations.append(
+                            f"{cid}: {wf}:{job_id} has no step named {verdict_step!r}"
+                        )
     return violations
 
 
 def parse_args(argv):
     parser = argparse.ArgumentParser(description="Verify the CI contract in green-criteria.yml.")
-    parser.add_argument("--criteria-path", default=os.environ.get("CRITERIA_PATH", DEFAULT_CRITERIA_PATH))
-    parser.add_argument("--workflows-dir", default=os.environ.get("WORKFLOWS_DIR", DEFAULT_WORKFLOWS_DIR))
+    parser.add_argument(
+        "--criteria-path", default=os.environ.get("CRITERIA_PATH", DEFAULT_CRITERIA_PATH)
+    )
+    parser.add_argument(
+        "--workflows-dir", default=os.environ.get("WORKFLOWS_DIR", DEFAULT_WORKFLOWS_DIR)
+    )
     return parser.parse_args(argv)
 
 

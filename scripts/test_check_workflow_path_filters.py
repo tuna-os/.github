@@ -291,7 +291,11 @@ class TestRepositoryExceptions(unittest.TestCase):
     def test_every_on_block_is_readable(self):
         # Failing closed must not flag the workflows this repository has, the
         # starter's, or the templates other repositories copy.
-        directories = (".github/workflows", "project-starter/.github/workflows", "workflow-templates")
+        directories = (
+            ".github/workflows",
+            "project-starter/.github/workflows",
+            "workflow-templates",
+        )
         for directory in directories:
             for path in check.find_workflow_files(REPO_ROOT / directory):
                 with self.subTest(workflow=str(path.relative_to(REPO_ROOT))):

@@ -47,7 +47,8 @@ def run_fixture(name: str, expected_returncode: int, expected_text: str) -> None
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
-            response = fixture["routes"].get(self.path, {"status": 404, "json": {"message": "not found"}})
+            not_found = {"status": 404, "json": {"message": "not found"}}
+            response = fixture["routes"].get(self.path, not_found)
             status = response["status"]
             if "json" in response:
                 body = json.dumps(response["json"]).replace("{base}", base_url).encode()
@@ -94,15 +95,23 @@ def run_fixture(name: str, expected_returncode: int, expected_text: str) -> None
             )
             output = result.stdout + result.stderr
             if result.returncode != expected_returncode:
-                raise AssertionError(f"{name}: expected exit {expected_returncode}, got {result.returncode}\n{output}")
+                raise AssertionError(
+                    f"{name}: expected exit {expected_returncode}, "
+                    f"got {result.returncode}\n{output}"
+                )
             if expected_text not in output:
                 raise AssertionError(f"{name}: expected {expected_text!r} in output\n{output}")
             summary_text = summary.read_text(encoding="utf-8")
             expected_status = "PASSED" if expected_returncode == 0 else "FAILED"
             if expected_status not in summary_text:
-                raise AssertionError(f"{name}: summary did not report {expected_status}\n{summary_text}")
-            if expected_returncode == 0 and "/releases/download/v1.2.3/example.tar.gz" not in summary_text:
-                raise AssertionError(f"{name}: summary did not link the verified artifact\n{summary_text}")
+                raise AssertionError(
+                    f"{name}: summary did not report {expected_status}\n{summary_text}"
+                )
+            artifact_path = "/releases/download/v1.2.3/example.tar.gz"
+            if expected_returncode == 0 and artifact_path not in summary_text:
+                raise AssertionError(
+                    f"{name}: summary did not link the verified artifact\n{summary_text}"
+                )
     finally:
         server.shutdown()
         thread.join()

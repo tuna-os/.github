@@ -52,7 +52,12 @@ class HivePickTests(unittest.TestCase):
         items = [
             {"repo": "tuna-os/docs", "number": 9, "title": "Guide", "labels": ["documentation"]},
             {"repo": "tuna-os/TunaOS", "number": 8, "title": "Fix", "labels": ["bug"]},
-            {"repo": "tuna-os/TunaOS", "number": 2, "title": "Starter", "labels": ["good first issue"]},
+            {
+                "repo": "tuna-os/TunaOS",
+                "number": 2,
+                "title": "Starter",
+                "labels": ["good first issue"],
+            },
             {"repo": "tuna-os/bootc-installer", "number": 4, "title": "CI", "labels": ["ci"]},
         ]
         expected = [items[2], items[1], items[3], items[0]]
@@ -100,7 +105,11 @@ class HivePickTests(unittest.TestCase):
         self.assertEqual(hive_pick.ready_set(malformed), set())
         self.assertEqual(
             hive_pick.ready_set(
-                {"groups": [{"level": "ready", "issues": [{"repo": "tuna-os/TunaOS", "number": 5}]}]}
+                {
+                    "groups": [
+                        {"level": "ready", "issues": [{"repo": "tuna-os/TunaOS", "number": 5}]}
+                    ]
+                }
             ),
             {"tunaos#5"},
         )

@@ -991,6 +991,18 @@ jobs:
         self.assertIn("left-pad", findings[0])
 
 
+class TestRepositoryWorkflows(unittest.TestCase):
+    def test_script_self_tests_pip_installs_require_hashes(self):
+        # check-job-installs.py does not report a version pin without a hash in
+        # a read-only job, so assert the stricter rule for this workflow here.
+        path = SCRIPT_DIR.parent / ".github" / "workflows" / "script-self-tests.yml"
+        text = path.read_text(encoding="utf-8").replace("\\\n", " ")
+        installs = [line for line in text.splitlines() if "pip install" in line]
+        self.assertTrue(installs)
+        for line in installs:
+            self.assertIn("--require-hashes", line)
+
+
 class TestMain(unittest.TestCase):
     def test_report_only_prints_findings_but_exits_successfully(self):
         with tempfile.TemporaryDirectory() as directory:

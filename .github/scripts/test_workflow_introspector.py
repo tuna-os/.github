@@ -19,7 +19,9 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
-_spec = importlib.util.spec_from_file_location("workflow_introspector", SCRIPT_DIR / "workflow_introspector.py")
+_spec = importlib.util.spec_from_file_location(
+    "workflow_introspector", SCRIPT_DIR / "workflow_introspector.py"
+)
 introspector = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(introspector)
 

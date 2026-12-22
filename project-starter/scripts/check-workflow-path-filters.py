@@ -52,7 +52,8 @@ from pathlib import Path
 
 # A mapping key, optionally quoted, with the rest of the line as its value.
 KEY_RE = re.compile(
-    r"""^(?P<indent>[ ]*)(?P<q>['"]?)(?P<key>[A-Za-z_][A-Za-z0-9_-]*)(?P=q)\s*:(?:\s+(?P<value>.*))?$"""
+    r"""^(?P<indent>[ ]*)(?P<q>['"]?)(?P<key>[A-Za-z_][A-Za-z0-9_-]*)(?P=q)"""
+    r"""\s*:(?:\s+(?P<value>.*))?$"""
 )
 DOC_SEPARATOR = re.compile(r"^---\s*$")
 PR_EVENTS = ("pull_request", "pull_request_target")

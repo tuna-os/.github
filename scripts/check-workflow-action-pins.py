@@ -189,7 +189,10 @@ def find_workflow_files(directory):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(
-        description="Flag GitHub Actions references that are not pinned to a commit SHA or locked in actions.lock."
+        description=(
+            "Flag GitHub Actions references that are not pinned to a commit SHA "
+            "or locked in actions.lock."
+        )
     )
     parser.add_argument(
         "directory",

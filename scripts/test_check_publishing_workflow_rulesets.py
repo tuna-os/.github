@@ -6,8 +6,8 @@ import importlib.util
 import json
 import sys
 import unittest
-from unittest.mock import patch
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURES = ROOT / "tests" / "fixtures" / "publishing-workflow-rulesets"
@@ -119,7 +119,10 @@ class TestRulesetChecks(unittest.TestCase):
 
     def test_tag_ruleset_must_cover_v_tags(self):
         ref = check.WorkflowRef("refs/tags/v*", 5, "tag")
-        unrelated = lambda _endpoint: RULESETS["tag_unrelated"]
+
+        def unrelated(_endpoint):
+            return RULESETS["tag_unrelated"]
+
         self.assertTrue(check.check_ref("tuna-os/repo", "release.yml", ref, unrelated))
 
     def test_api_endpoint_selection(self):

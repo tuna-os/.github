@@ -54,7 +54,8 @@ class TestStripInlineComment(unittest.TestCase):
         self.assertEqual(check._strip_inline_comment("# v7.0.1"), "")
 
     def test_no_comment_returns_value(self):
-        self.assertEqual(check._strip_inline_comment(f"actions/checkout@{SHA}"), f"actions/checkout@{SHA}")
+        ref = f"actions/checkout@{SHA}"
+        self.assertEqual(check._strip_inline_comment(ref), ref)
 
 
 class TestCheckUsesValue(unittest.TestCase):
@@ -219,7 +220,9 @@ class TestDistributedTemplates(unittest.TestCase):
     def test_starter_checker_matches_canonical_source(self):
         self.assertEqual(
             SCRIPT_PATH.read_bytes(),
-            (SCRIPT_DIR.parent / "project-starter/scripts/check-workflow-action-pins.py").read_bytes(),
+            (
+                SCRIPT_DIR.parent / "project-starter/scripts/check-workflow-action-pins.py"
+            ).read_bytes(),
         )
 
 
@@ -239,7 +242,9 @@ class TestMain(unittest.TestCase):
         self.assertEqual(check.main([d]), 1)
 
     def test_self_repo_flag_exempts_own_refs(self):
-        d = self._write_dir(**{"ci.yml": "uses: tuna-os/.github/.github/actions/count-ratchet@main\n"})
+        d = self._write_dir(
+            **{"ci.yml": "uses: tuna-os/.github/.github/actions/count-ratchet@main\n"}
+        )
         self.assertEqual(check.main([d, "--quiet", "--self-repo", "tuna-os/.github"]), 0)
 
     def test_missing_directory_exits_two(self):
