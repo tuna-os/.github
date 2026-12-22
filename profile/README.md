@@ -13,14 +13,14 @@
 
 ---
 
-TunaOS builds desktop operating systems as [bootc](https://containers.github.io/bootc/) OCI images: pull one, boot it, or rebase onto it, with atomic updates and a rollback to the previous image. The images run GNOME, KDE Plasma, COSMIC, Niri, XFCE or Pantheon on AlmaLinux, CentOS Stream, Fedora and several community bases. Around the images sits the rest of the work: a build and boot-test pipeline, a Flatpak remote of GTK4 applications that install on any distribution, package repositories for what Enterprise Linux does not carry yet, and an installer that puts Linux on a Windows machine without repartitioning it. Inspired by [Bluefin](https://projectbluefin.io) and the [Universal Blue](https://universal-blue.org/) community.
+TunaOS builds desktop operating systems as [bootc](https://containers.github.io/bootc/) OCI images: pull one, boot it, or rebase onto it, with atomic updates and a rollback to the previous image. The images run GNOME, KDE Plasma, COSMIC, Niri, XFCE or Pantheon on AlmaLinux, CentOS Stream, Fedora and several community bases. Around the images sits the rest of the work: a build and boot-test pipeline, a Flatpak remote of GTK4 applications that install on any distribution, package repositories for what Enterprise Linux does not carry yet, and Escape Hatch, which moves a Windows, macOS or Linux PC to TunaOS. Inspired by [Bluefin](https://projectbluefin.io) and the [Universal Blue](https://universal-blue.org/) community.
 
 ## Start here
 
 | If you | Start with |
 |---|---|
 | Want to help without code | [**Donate time with your AI CLI**](https://hub.tunaos.org/#contribute) — use the hub's existing round-robin setup |
-| Run Windows and want to try Linux | [**wootc**](https://github.com/tuna-os/wootc) — installs Linux into a file beside your Windows files, adds a boot entry, and uninstalls by deleting a folder |
+| Run Windows and want to try Linux | [**Escape Hatch**](https://tunaos.org/docs/media-writer) — moves a Windows, macOS or Linux PC to TunaOS, or writes a USB installer |
 | Want an ISO to install | [**Download**](https://tunaos.org/download) — live ISOs for every published image |
 | Already run bootc | `sudo bootc switch ghcr.io/tuna-os/albacore:gnome` |
 | Want the applications, on any distribution | [**Flatpaks**](https://tunaos.org/flatpak) — the office suite, terminals, a file manager, a Homebrew front end |
@@ -47,19 +47,23 @@ ghcr.io/tuna-os/skipjack:gnome-hwe
 
 ## Applications
 
-Built in this org and published on [FlatPark](https://flatpark.org) (Mariner and Mandelbrot are still on their way there), so they install on any distribution that runs Flatpak.
+Built in this org. Most are Flatpaks, published on [FlatPark](https://flatpark.org) or on their way there. The [Flatpak page](https://tunaos.org/flatpak) lists what you can install today.
 
 | Project | What it is |
 |---|---|
 | [gtk-office-suite](https://github.com/tuna-os/gtk-office-suite) | Letters, Tables and Decks: a word processor, spreadsheet and presentation app in Rust and GTK 4. DOCX, ODT, XLSX, ODS and PPTX in, PDF out. |
 | [blueshell](https://github.com/tuna-os/blueshell) | A container-native terminal for GNOME on the Ghostty engine |
-| [mariner](https://github.com/tuna-os/mariner) | A GNOME Files alternative — typeahead, dual-pane, Quick Look, full-text search |
+| [mariner](https://tunaos.org/docs/mariner) | A GNOME Files alternative — typeahead, dual-pane, Quick Look, full-text search |
 | [Tavern](https://github.com/tuna-os/Tavern) | A GTK 4 front end for Homebrew on Linux |
 | [mandelbrot](https://github.com/tuna-os/mandelbrot) | A GNOME-native Matrix client with calling, sliding sync and QR login |
 | [bluefin-cli](https://github.com/tuna-os/bluefin-cli) | Shell and development-environment setup from the terminal |
 | [compass](https://github.com/tuna-os/compass) | A fast, keyboard-first launcher for the Linux desktop, written in Rust |
-| [dualcut](https://github.com/tuna-os/dualcut) | A dual-mode video editor: manual multi-track timeline plus a programmatic JSON document |
 | [quickcast](https://github.com/tuna-os/quickcast) | Quick GNOME screen recordings with microphone, webcam overlay and automatic file copying |
+| [tuna-system](https://github.com/tuna-os/tuna-system) | Shows your TunaOS version, updates it, and goes back to the previous version |
+| [tuna-remote](https://github.com/tuna-os/tuna-remote) | Remote desktop and remote support, with consent at every step |
+| [agents](https://github.com/tuna-os/agents) | Chat with your AI agent in a native GTK 4 window |
+| [gnome-extensions-store](https://github.com/tuna-os/gnome-extensions-store) | Find, install and update GNOME Shell extensions |
+| [tuna-mail](https://github.com/tuna-os/tuna-mail) | Email for Android, based on Thunderbird, with Tuta and Proton accounts |
 
 ## Build and delivery
 
@@ -70,41 +74,51 @@ Built in this org and published on [FlatPark](https://flatpark.org) (Mariner and
 | [iso-builder](https://github.com/tuna-os/iso-builder) | Tacklebox compiled to WebAssembly, so a browser can author an ISO with no build host |
 | [corral](https://github.com/tuna-os/corral) | Boots every published image in a real VM and checks it reaches a desktop before promotion |
 | [tunaos-packages](https://github.com/tuna-os/tunaos-packages) | The package factory: RPM and DEB repositories for what the bases do not ship |
-| [bootc-migrate](https://github.com/tuna-os/bootc-migrate) | In-place migration from OSTree-backed bootc systems to ComposeFS |
 | [remora](https://github.com/tuna-os/remora) | Local package layering that survives image updates |
-| [wootc](https://github.com/tuna-os/wootc) | Installs a bootc Linux desktop from inside Windows, reversibly |
 | [installer](https://github.com/tuna-os/installer) | The native installers for bootc systems (GNOME, KDE, COSMIC, niri and XFCE), backed by the [fisherman](https://github.com/tuna-os/fisherman) service |
-| [escape-hatch](https://github.com/tuna-os/escape-hatch) | Escape Hatch: move a Windows, macOS or Linux PC to TunaOS, or write a USB installer. Its `macos/` path is Bootsahi, the Apple Silicon installer |
-| [flatpak-index](https://github.com/tuna-os/flatpak-index) | The index behind the old TunaOS Flatpak remote, which TunaOS no longer uses (apps ship on FlatPark) |
+| [escape-hatch](https://github.com/tuna-os/escape-hatch) | Escape Hatch: move a Windows, macOS or Linux PC to TunaOS, or write a USB installer. It includes bootc-migrate, which converts a running bootc system in place, and Bootsahi, the Apple Silicon installer |
+| [bootables](https://bootables.org) | A public catalog of signed bootc images |
 | [branding](https://github.com/tuna-os/branding) | Species marks for installers, ISOs and docs |
 
 Release plumbing ships alongside: [homebrew-tap](https://github.com/tuna-os/homebrew-tap) and [scoop-bucket](https://github.com/tuna-os/scoop-bucket) publish the tools for macOS and Windows, and [bst-ci](https://github.com/tuna-os/bst-ci) carries the shared workflows the image repos build on, with [changelog-action](https://github.com/tuna-os/changelog-action) diffing image package lists for release notes.
 
 ## Desktops built from source
 
-[Tromsø](https://github.com/tuna-os/tromso) (KDE) and [Brussels](https://github.com/tuna-os/brussels) (XFCE) are built from source with [BuildStream](https://buildstream.build) on freedesktop-sdk, rather than assembled from prebuilt packages — the same approach as GNOME OS and Project Bluefin's Dakota.
+| Project | What it is |
+|---|---|
+| [Tromsø](https://github.com/tuna-os/tromso) | KDE Plasma |
+| [Brussels](https://github.com/tuna-os/brussels) | XFCE on Wayland |
+| [Athens](https://github.com/tuna-os/athens) | Pantheon |
+| [Ohio](https://github.com/tuna-os/ohio) | Bluefin Dakota with Tuna Desktop in place of GNOME Shell |
+| [Tuna Desktop](https://github.com/tuna-os/tuna-desktop) | A reimplementation of GNOME Shell in Rust |
 
-## Prototypes and specs
+The images are built with [BuildStream](https://buildstream.build) on freedesktop-sdk, not assembled from prebuilt packages. GNOME OS and Project Bluefin's Dakota use the same approach.
 
-[protota](https://github.com/tuna-os/protota) is a browser-based mockup tool for Adwaita app UIs; [spindle](https://github.com/tuna-os/spindle) is a design spec for a linearized Matrix homeserver.
+## Services
+
+[spindle](https://github.com/tuna-os/spindle) is a Matrix homeserver in one binary. It is a prerelease.
 
 ## Automation
 
 [Hive](https://github.com/hivecommons/hive) coordinates AI agents across these repositories.
 The TunaOS School and Reef hives run on Kubernetes in AWS with Talos Linux nodes.
-The [TunaOS fork](https://github.com/tuna-os/hive),
-[hive-operator](https://github.com/tuna-os/hive-operator),
-[gnome-hive-monitor](https://github.com/tuna-os/gnome-hive-monitor), and
-[ccleft](https://github.com/tuna-os/ccleft) provide the platform, Kubernetes
-operator, desktop monitor, and agent quota tools.
+[hive-lite](https://github.com/tuna-os/hive-lite) is a small version of the same pattern in one Go binary.
+[gnome-hive-monitor](https://github.com/tuna-os/gnome-hive-monitor) shows hive status on the desktop, and
+[ccleft](https://github.com/tuna-os/ccleft) shows how much agent quota is left.
 
 ## Documentation
 
-Every repository's README and docs are synced daily into [tunaos.org](https://tunaos.org/docs/intro), so the site and the source stay in step. [docs](https://github.com/tuna-os/docs) is the site itself.
+| For | Go to |
+|---|---|
+| Installing and using TunaOS | [Introduction](https://tunaos.org/docs/intro) |
+| One app or tool | [Project docs](https://tunaos.org/docs/project-docs) |
+| Building and contributing | [Contribute](https://tunaos.org/docs/contribute) |
+
+Most project pages are copied daily from each repository's README and `docs/` folder. To correct one, change it in that repository. [docs](https://github.com/tuna-os/docs) is the site itself.
 
 ## Forks
 
-We maintain forks where our builds need them - [PaperWM](https://github.com/tuna-os/PaperWM), [libcosmic](https://github.com/tuna-os/libcosmic), [iced](https://github.com/tuna-os/iced), [rust-atomicwrites](https://github.com/tuna-os/rust-atomicwrites), [rdocx](https://github.com/tuna-os/rdocx) - and send fixes upstream.
+We maintain forks where our builds need them - [libcosmic](https://github.com/tuna-os/libcosmic), [iced](https://github.com/tuna-os/iced), [rust-atomicwrites](https://github.com/tuna-os/rust-atomicwrites), [rdocx](https://github.com/tuna-os/rdocx) - and send fixes upstream.
 
 ## Contributing
 
