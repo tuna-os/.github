@@ -37,7 +37,9 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(ck.check(body, DOCS, LANE), [])
 
     def test_cross_repo_reference(self):
-        out = ck.check("FIXED tuna-os/docs#803", DOCS, {"tuna-os/docs#803": ["hive/workflows-lane"]})
+        out = ck.check(
+            "FIXED tuna-os/docs#803", DOCS, {"tuna-os/docs#803": ["hive/workflows-lane"]}
+        )
         self.assertEqual(len(out), 1)
         self.assertIn("Part of tuna-os/docs#803", out[0])
         self.assertEqual(ck.check("Fixes tuna-os/docs#9 (needs-human)", WF, {}) != [], True)

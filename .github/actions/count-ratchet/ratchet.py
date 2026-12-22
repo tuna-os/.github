@@ -150,7 +150,9 @@ def parse_config(text: str, source: str = DEFAULT_CONFIG) -> dict[str, Metric]:
         merged = {**defaults, **raw}
         unknown = set(merged) - METRIC_KEYS
         if unknown:
-            raise ConfigError(f"{source}: metric {name!r}: unknown key(s): {', '.join(sorted(unknown))}")
+            raise ConfigError(
+                f"{source}: metric {name!r}: unknown key(s): {', '.join(sorted(unknown))}"
+            )
         budget = merged.get("budget")
         if not isinstance(budget, int) or isinstance(budget, bool) or budget < 0:
             raise ConfigError(f"{source}: metric {name!r}: budget must be a non-negative integer")
@@ -350,7 +352,8 @@ def judge(results, base_budgets, removed, is_pr, labels, raise_label, edit_hint)
             else:
                 r.problems.append("raised")
                 failures.append(
-                    f"{r.name}: budget raised {r.base_budget} -> {r.budget} versus the base branch. "
+                    f"{r.name}: budget raised {r.base_budget} -> {r.budget} "
+                    f"versus the base branch. "
                     f"Raising a budget needs the '{raise_label}' label on the pull request."
                 )
         if is_pr and r.redefined:
@@ -425,8 +428,10 @@ def base_file(root: Path, base_ref: str, rel: str) -> str | None:
     """Content of rel on origin/<base_ref>, fetching the ref if needed."""
     ref = f"origin/{base_ref}"
     def have():
-        return subprocess.run(["git", "-C", str(root), "rev-parse", "--verify", "-q", ref + "^{commit}"],
-                              capture_output=True).returncode == 0
+        return subprocess.run(
+            ["git", "-C", str(root), "rev-parse", "--verify", "-q", ref + "^{commit}"],
+            capture_output=True,
+        ).returncode == 0
     if not have():
         subprocess.run(
             ["git", "-C", str(root), "fetch", "--no-tags", "--depth=1", "origin",
@@ -437,7 +442,9 @@ def base_file(root: Path, base_ref: str, rel: str) -> str | None:
             raise ConfigError(
                 f"cannot read {ref}: fetch it first (actions/checkout with fetch-depth: 0)"
             )
-    proc = subprocess.run(["git", "-C", str(root), "show", f"{ref}:{rel}"], capture_output=True, text=True)
+    proc = subprocess.run(
+        ["git", "-C", str(root), "show", f"{ref}:{rel}"], capture_output=True, text=True
+    )
     return proc.stdout if proc.returncode == 0 else None
 
 
@@ -458,7 +465,8 @@ def parse_labels(raw: str) -> set[str]:
 
 def set_budget(text: str, name: str, value: int) -> str:
     """Rewrite `budget = N` inside [metrics.<name>], keeping everything else."""
-    header = re.compile(r'^\s*\[\s*metrics\.(?:"' + re.escape(name) + r'"|' + re.escape(name) + r")\s*\]\s*(#.*)?$")
+    key = re.escape(name)
+    header = re.compile(r'^\s*\[\s*metrics\.(?:"' + key + r'"|' + key + r")\s*\]\s*(#.*)?$")
     lines = text.splitlines(keepends=True)
     inside = False
     for i, line in enumerate(lines):
@@ -503,7 +511,8 @@ def cmd_check(args) -> int:
     head_defs = definitions_of(text)
     # The budget file names the patterns it counts; never count it.
     files = [f for f in tracked_files(root) if f != Path(args.config).as_posix()]
-    rust_tests = rust_test_files(root, files) if any(m.exclude_rust_tests for m in metrics.values()) else set()
+    needs_rust_tests = any(m.exclude_rust_tests for m in metrics.values())
+    rust_tests = rust_test_files(root, files) if needs_rust_tests else set()
     results = []
     for m in metrics.values():
         if m.pattern is not None:
@@ -516,10 +525,13 @@ def cmd_check(args) -> int:
     if args.json:
         print(json.dumps({r.name: r.count for r in results}))
         return 0
-    hint = lambda name, n: (
-        f"set `budget = {n}` under [metrics.{name}] in {args.config} "
-        f"(or run `python3 <count-ratchet>/ratchet.py tighten`)."
-    )
+
+    def hint(name, n):
+        return (
+            f"set `budget = {n}` under [metrics.{name}] in {args.config} "
+            f"(or run `python3 <count-ratchet>/ratchet.py tighten`)."
+        )
+
     failures = judge(results, base_budgets, removed, is_pr, labels, args.raise_label, hint)
     return emit(results, removed, failures, args.title or f"Ratchet ({args.config})")
 
@@ -530,7 +542,8 @@ def cmd_tighten(args) -> int:
     text = cfg_path.read_text(encoding="utf-8")
     metrics = parse_config(text, args.config)
     files = [f for f in tracked_files(root) if f != Path(args.config).as_posix()]
-    rust_tests = rust_test_files(root, files) if any(m.exclude_rust_tests for m in metrics.values()) else set()
+    needs_rust_tests = any(m.exclude_rust_tests for m in metrics.values())
+    rust_tests = rust_test_files(root, files) if needs_rust_tests else set()
     for m in metrics.values():
         if m.pattern is not None:
             count, _ = count_pattern(m, root, files, rust_tests)
@@ -540,7 +553,10 @@ def cmd_tighten(args) -> int:
             print(f"{m.name}: {m.budget} -> {count}")
             text = set_budget(text, m.name, count)
         elif count > m.budget:
-            print(f"{m.name}: {count} > {m.budget}, over budget; not raised (raise it by hand, with the label)")
+            print(
+                f"{m.name}: {count} > {m.budget}, over budget; "
+                "not raised (raise it by hand, with the label)"
+            )
     cfg_path.write_text(text, encoding="utf-8")
     return 0
 
@@ -560,13 +576,18 @@ def cmd_number(args) -> int:
         if base_text is not None and base_text.strip().isdigit():
             base_budget = int(base_text.strip())
     results = [Result(args.name, args.count, budget, base_budget, {})]
-    hint = lambda name, n: f"write {n} to {args.budget_file} (`echo {n} > {args.budget_file}`)."
+
+    def hint(name, n):
+        return f"write {n} to {args.budget_file} (`echo {n} > {args.budget_file}`)."
+
     failures = judge(results, {}, [], is_pr, labels, args.raise_label, hint)
     return emit(results, [], failures, args.title or f"Ratchet ({args.budget_file})")
 
 
 def main(argv=None) -> int:
-    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     sub = p.add_subparsers(dest="cmd", required=True)
 
     def shared(sp):
@@ -575,7 +596,8 @@ def main(argv=None) -> int:
                         help="base branch name; enables the raise check (pull requests only)")
         sp.add_argument("--labels", default=os.environ.get("RATCHET_LABELS", ""),
                         help="pull request labels, JSON list or comma-separated")
-        sp.add_argument("--raise-label", default=os.environ.get("RATCHET_RAISE_LABEL") or DEFAULT_LABEL)
+        sp.add_argument("--raise-label",
+                        default=os.environ.get("RATCHET_RAISE_LABEL") or DEFAULT_LABEL)
         sp.add_argument("--title", default="")
 
     c = sub.add_parser("check", help="count every metric and apply the rules")
@@ -583,7 +605,8 @@ def main(argv=None) -> int:
     c.add_argument("--config", default=DEFAULT_CONFIG)
     c.add_argument("--only", nargs="*", help="limit to these metric names")
     c.add_argument("--json", action="store_true", help="print counts as JSON and exit 0")
-    c.add_argument("--action-path", default=os.environ.get("RATCHET_ACTION_PATH", str(Path(__file__).parent)))
+    c.add_argument("--action-path",
+                   default=os.environ.get("RATCHET_ACTION_PATH", str(Path(__file__).parent)))
     c.set_defaults(func=cmd_check)
 
     t = sub.add_parser("tighten", help="lower each budget to its count (local use)")
@@ -592,7 +615,9 @@ def main(argv=None) -> int:
     t.add_argument("--action-path", default=str(Path(__file__).parent))
     t.set_defaults(func=cmd_tighten)
 
-    n = sub.add_parser("number", help="one externally counted metric with a bare-integer budget file")
+    n = sub.add_parser(
+        "number", help="one externally counted metric with a bare-integer budget file"
+    )
     shared(n)
     n.add_argument("--name", required=True)
     n.add_argument("--count", type=int, required=True)

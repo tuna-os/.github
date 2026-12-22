@@ -43,7 +43,8 @@ class Repo:
 
     def run(self, *args, env=None):
         out = io.StringIO()
-        old = {k: os.environ.get(k) for k in ("GITHUB_STEP_SUMMARY", "GITHUB_ACTIONS", "GITHUB_EVENT_NAME")}
+        names = ("GITHUB_STEP_SUMMARY", "GITHUB_ACTIONS", "GITHUB_EVENT_NAME")
+        old = {k: os.environ.get(k) for k in names}
         os.environ.pop("GITHUB_STEP_SUMMARY", None)
         os.environ.pop("GITHUB_ACTIONS", None)
         os.environ["GITHUB_EVENT_NAME"] = (env or {}).get("GITHUB_EVENT_NAME", "pull_request")
@@ -267,7 +268,10 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(code, 0, out)
 
     def test_cfg_all_test_module_is_stripped(self):
-        self.repo.write("src/unix.rs", "fn u() {}\n#[cfg(all(test, unix))]\nmod tests { fn t() { a.unwrap(); } }\n")
+        self.repo.write(
+            "src/unix.rs",
+            "fn u() {}\n#[cfg(all(test, unix))]\nmod tests { fn t() { a.unwrap(); } }\n",
+        )
         self.base(2)
         code, out = self.check(2)
         self.assertEqual(code, 0, out)
@@ -368,7 +372,8 @@ class NumberModeTests(unittest.TestCase):
     def number(self, count, budget, labels="[]"):
         self.repo.write(".lint-budget", f"{budget}\n")
         return self.repo.run("number", "--name", "lint", "--count", str(count),
-                             "--budget-file", ".lint-budget", "--base-ref", "main", "--labels", labels)
+                             "--budget-file", ".lint-budget", "--base-ref", "main",
+                             "--labels", labels)
 
     def test_equal_passes(self):
         self.assertEqual(self.number(10, 10)[0], 0)

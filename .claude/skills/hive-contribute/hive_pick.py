@@ -153,7 +153,7 @@ def ready_set(triage: dict) -> set[str]:
 
 def classify(item: dict) -> tuple[bool, str]:
     """Return (is_code_work, reason-if-not)."""
-    labels = {l.lower() for l in (item.get("labels") or [])}
+    labels = {label.lower() for label in (item.get("labels") or [])}
     title = (item.get("title") or "").lower()
 
     if repo_key(item["repo"]) not in SCOPED_REPOS:
@@ -176,7 +176,7 @@ def classify(item: dict) -> tuple[bool, str]:
 
 def rank(item: dict) -> tuple:
     """Lower sorts first. Prefer small, verifiable, high-signal work."""
-    labels = {l.lower() for l in (item.get("labels") or [])}
+    labels = {label.lower() for label in (item.get("labels") or [])}
     title = (item.get("title") or "").lower()
     if "good first issue" in labels:
         band = 0

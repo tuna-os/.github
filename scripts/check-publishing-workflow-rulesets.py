@@ -225,7 +225,9 @@ def check_ref(
 
     if covered:
         return []
-    return [f"{repository} .github/workflows/{workflow}:{ref.line}: {ref.ref} has no covering ruleset"]
+    return [
+        f"{repository} .github/workflows/{workflow}:{ref.line}: {ref.ref} has no covering ruleset"
+    ]
 
 
 def check_workflow(

@@ -56,7 +56,10 @@ def check(body: str, changed_files: list[str], issue_labels: dict) -> list[str]:
             if "needs-human" in line:
                 why = "the line says needs-human, so the PR resolves only part of it"
             elif WORKFLOWS_LANE in labels_for(ref, num, issue_labels) and not touches_workflows:
-                why = f"{ref} has the {WORKFLOWS_LANE} label and this PR changes nothing under {WORKFLOWS_PREFIX}"
+                why = (
+                    f"{ref} has the {WORKFLOWS_LANE} label "
+                    f"and this PR changes nothing under {WORKFLOWS_PREFIX}"
+                )
             else:
                 continue
             problems.append(

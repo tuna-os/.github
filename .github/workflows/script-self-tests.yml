@@ -12,6 +12,7 @@ on:
       - "project-starter/scripts/**"
       - ".claude/skills/hive-contribute/**"
       - "tests/fixtures/**"
+      - "ruff.toml"
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -60,6 +61,13 @@ jobs:
           do
             python3 "$test"
           done
+      - name: Lint Python with ruff
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/ruff-venv"
+          "$RUNNER_TEMP/ruff-venv/bin/python" -m pip install \
+            --disable-pip-version-check 'ruff==0.17.8'
+          "$RUNNER_TEMP/ruff-venv/bin/ruff" check .
 
   node:
     name: Node self-tests
