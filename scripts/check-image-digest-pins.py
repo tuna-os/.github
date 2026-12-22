@@ -122,13 +122,14 @@ def _is_image_reference_line(line: str, path: Path) -> bool:
     """Whether a line places references in a known container-image context."""
     if path.name.startswith("Containerfile") and CONTAINERFILE_COMMAND_RE.match(line):
         return True
+    if DOCKER_ACTION_REFERENCE_RE.search(line):
+        return True
     for match in IMAGE_REFERENCE_RE.finditer(line):
         prefix = line[: match.start()]
         if (
             IMAGE_FIELD_RE.search(prefix)
             or IMAGE_ASSIGNMENT_RE.search(prefix)
             or CONTAINER_COMMAND_RE.search(prefix)
-            or DOCKER_ACTION_REFERENCE_RE.search(prefix)
         ):
             return True
     return False
@@ -286,7 +287,18 @@ def _check_file(path: Path, root: Path) -> list[str]:
                 or PYTHON_ARG_ATTRIBUTE_RE.search(reference_line)
             ):
                 continue
-            for index, match in enumerate(IMAGE_REFERENCE_RE.finditer(reference_line)):
+            # Start after `docker://`: otherwise a tagless reference parses as an
+            # image named `docker` with the tag `//owner/name`.
+            action_match = DOCKER_ACTION_REFERENCE_RE.search(reference_line)
+            scan_start = action_match.end() if action_match else 0
+            for index, match in enumerate(
+                IMAGE_REFERENCE_RE.finditer(reference_line, scan_start)
+            ):
+                # Only the reference right after the scheme is the action image;
+                # later words may be a trailing comment.
+                is_docker_action = (
+                    action_match is not None and match.start() == scan_start
+                )
                 if path.name.startswith("Containerfile") and index > 0:
                     break
                 token_start = reference_line.rfind(" ", 0, match.start()) + 1
@@ -309,7 +321,7 @@ def _check_file(path: Path, root: Path) -> list[str]:
                     IMAGE_FIELD_RE.search(prefix)
                     or IMAGE_ASSIGNMENT_RE.search(prefix)
                     or CONTAINER_COMMAND_RE.search(line)
-                    or DOCKER_ACTION_REFERENCE_RE.search(prefix)
+                    or is_docker_action
                     or (
                         path.name.startswith("Containerfile")
                         and CONTAINERFILE_COMMAND_RE.match(line)
@@ -323,7 +335,7 @@ def _check_file(path: Path, root: Path) -> list[str]:
                     registry is None
                     and not IMAGE_FIELD_RE.search(prefix)
                     and not IMAGE_ASSIGNMENT_RE.search(prefix)
-                    and not DOCKER_ACTION_REFERENCE_RE.search(prefix)
+                    and not is_docker_action
                     and not (
                         path.name.startswith("Containerfile")
                         and CONTAINERFILE_COMMAND_RE.match(line)

@@ -398,6 +398,61 @@ class TestCheckDirectory(unittest.TestCase):
         self.assertEqual(len(violations), 1)
         self.assertIn("alpine:latest", violations[0])
 
+    def _check_workflow_line(self, line):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            workflows = root / ".github/workflows"
+            workflows.mkdir(parents=True)
+            (workflows / "build.yml").write_text(f"{line}\n")
+            return check.check_directory(root)
+
+    def test_rejects_tagless_docker_action(self):
+        for line, image in (
+            ("- uses: docker://alpine", "alpine"),
+            ("- uses: docker://rhysd/actionlint", "rhysd/actionlint"),
+            ('- uses: "docker://quay.io/acme/lint"', "quay.io/acme/lint"),
+            ("- uses: docker://rhysd/actionlint # lint workflows", "rhysd/actionlint"),
+        ):
+            with self.subTest(line=line):
+                violations = self._check_workflow_line(line)
+                self.assertEqual(len(violations), 1, violations)
+                self.assertIn(f"image `{image}` has no", violations[0])
+
+    def test_accepts_pinned_and_exempt_docker_actions(self):
+        for line in (
+            f"- uses: docker://rhysd/actionlint@{DIGEST}",
+            f"- uses: docker://rhysd/actionlint@{DIGEST} # 1.7.7",
+            f"- uses: docker://rhysd/actionlint:1.7.7@{DIGEST} # lint workflows",
+            "- uses: docker://ghcr.io/tuna-os/tools",
+            "- uses: docker://localhost/tools",
+            "- uses: docker://${{ inputs.image }}",
+        ):
+            with self.subTest(line=line):
+                self.assertEqual(self._check_workflow_line(line), [])
+
+    def test_rejects_tagless_image_field(self):
+        for image in ("node", "acme/node", "quay.io/acme/node"):
+            with self.subTest(image=image):
+                violations = self._check_workflow_line(f"      image: {image}")
+                self.assertEqual(len(violations), 1, violations)
+                self.assertIn(f"image `{image}` has no", violations[0])
+
+    def test_rejects_tagless_container_field(self):
+        for image in ("node", "acme/node", "quay.io/acme/node"):
+            with self.subTest(image=image):
+                violations = self._check_workflow_line(f"    container: {image}")
+                self.assertEqual(len(violations), 1, violations)
+                self.assertIn(f"image `{image}` has no", violations[0])
+
+    def test_rejects_tagless_from(self):
+        for image in ("ubuntu", "acme/base", "quay.io/acme/base"):
+            with self.subTest(image=image), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                (root / "Containerfile").write_text(f"FROM {image} AS build\n")
+                violations = check.check_directory(root)
+                self.assertEqual(len(violations), 1, violations)
+                self.assertIn(f"image `{image}` has no", violations[0])
+
     def test_skips_from_references_to_earlier_build_stages(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
