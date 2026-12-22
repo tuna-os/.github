@@ -7,13 +7,13 @@
 
 # TunaOS
 
-**Cloud-native Enterprise Linux desktops, the tools that build them, and the applications that ship on them.** [tunaos.org](https://tunaos.org) · [Documentation](https://tunaos.org/docs/intro) · [Download](https://tunaos.org/download) · [Build matrix](https://tunaos.org/matrix)
+**Linux desktops built from source, the tools that build them, and the applications that ship on them.** [tunaos.org](https://tunaos.org) · [Documentation](https://tunaos.org/docs/intro) · [Download](https://tunaos.org/download) · [Build matrix](https://tunaos.org/matrix)
 
 </div>
 
 ---
 
-TunaOS builds desktop operating systems as [bootc](https://containers.github.io/bootc/) OCI images: pull one, boot it, or rebase onto it, with atomic updates and a rollback to the previous image. The images run GNOME, KDE Plasma, COSMIC, Niri, XFCE or Pantheon on AlmaLinux, CentOS Stream, Fedora and several community bases. Around the images sits the rest of the work: a build and boot-test pipeline, a Flatpak remote of GTK4 applications that install on any distribution, package repositories for what Enterprise Linux does not carry yet, and Escape Hatch, which moves a Windows, macOS or Linux PC to TunaOS. Inspired by [Bluefin](https://projectbluefin.io) and the [Universal Blue](https://universal-blue.org/) community.
+TunaOS builds desktop operating systems as [bootc](https://containers.github.io/bootc/) OCI images: pull one, boot it, or rebase onto it, with atomic updates and a rollback to the previous image. The flagship images are built from source with [BuildStream](https://buildstream.build), on GNOME OS or freedesktop-sdk. Regular images put the same desktops on AlmaLinux, CentOS Stream, Fedora, Ubuntu, Arch and other distributions. Around the images sits the rest of the work: a build and boot-test pipeline, a Flatpak remote of GTK4 applications that install on any distribution, package repositories for what Enterprise Linux does not carry yet, and Escape Hatch, which moves a Windows, macOS or Linux PC to TunaOS. Inspired by [Bluefin](https://projectbluefin.io) and the [Universal Blue](https://universal-blue.org/) community.
 
 ## Start here
 
@@ -28,11 +28,25 @@ TunaOS builds desktop operating systems as [bootc](https://containers.github.io/
 
 ## The images
 
-Four images cover most people. Each is one base distribution with a choice of desktop.
+### Flagship: built from source
+
+| Image | Desktop | Status |
+|---|---|---|
+| [**Dakota**](https://tunaos.org/dakota) | GNOME | Beta. A Project Bluefin image, and the download we recommend |
+| [**Ohio**](https://github.com/tuna-os/ohio) | [Tuna Desktop](https://github.com/tuna-os/tuna-desktop), a reimplementation of GNOME Shell in Rust | Alpha |
+| [**Brussels**](https://github.com/tuna-os/brussels) | XFCE on Wayland | Alpha |
+| [**Tromsø**](https://github.com/tuna-os/tromso) | KDE Plasma | Alpha |
+| [**Athens**](https://github.com/tuna-os/athens) | Pantheon | Experimental, no public image yet |
+
+[Sibling images](https://tunaos.org/docs/siblings) has the installer test results. Dakota is not in our installer test.
+
+### Regular images
+
+Each is one base distribution with a choice of desktop.
 
 | Image | Base | For |
 |---|---|---|
-| [**Albacore**](https://tunaos.org/albacore) | AlmaLinux 10 | A 10-year support cycle. The daily driver |
+| [**Albacore**](https://tunaos.org/albacore) | AlmaLinux 10 | A 10-year support cycle |
 | [**Yellowfin**](https://tunaos.org/yellowfin) | AlmaLinux Kitten 10 | Newer packages on a near-enterprise base |
 | [**Skipjack**](https://tunaos.org/skipjack) | CentOS Stream 10 | A preview of where Enterprise Linux is going |
 | [**Bonito**](https://tunaos.org/bonito) | Fedora 44 | The latest packages and kernel |
@@ -82,18 +96,6 @@ Built in this org. Most are Flatpaks, published on [FlatPark](https://flatpark.o
 
 Release plumbing ships alongside: [homebrew-tap](https://github.com/tuna-os/homebrew-tap) and [scoop-bucket](https://github.com/tuna-os/scoop-bucket) publish the tools for macOS and Windows, and [bst-ci](https://github.com/tuna-os/bst-ci) carries the shared workflows the image repos build on.
 
-## Desktops built from source
-
-| Project | What it is |
-|---|---|
-| [Tromsø](https://github.com/tuna-os/tromso) | KDE Plasma |
-| [Brussels](https://github.com/tuna-os/brussels) | XFCE on Wayland |
-| [Athens](https://github.com/tuna-os/athens) | Pantheon |
-| [Ohio](https://github.com/tuna-os/ohio) | Bluefin Dakota with Tuna Desktop in place of GNOME Shell |
-| [Tuna Desktop](https://github.com/tuna-os/tuna-desktop) | A reimplementation of GNOME Shell in Rust |
-
-The images are built with [BuildStream](https://buildstream.build) on freedesktop-sdk, not assembled from prebuilt packages. GNOME OS and Project Bluefin's Dakota use the same approach.
-
 ## Services
 
 [spindle](https://github.com/tuna-os/spindle) is a Matrix homeserver in one binary. It is a prerelease.
@@ -139,6 +141,6 @@ To fund the upstream projects TunaOS builds on, see [support](https://tunaos.org
 
 <div align="center">
 
-[tunaos.org](https://tunaos.org) · [Docs](https://github.com/tuna-os/docs) · Built on Enterprise Linux
+[tunaos.org](https://tunaos.org) · [Docs](https://github.com/tuna-os/docs) · Built from source
 
 </div>
