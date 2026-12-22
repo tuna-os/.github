@@ -80,7 +80,7 @@ Built in this org. Most are Flatpaks, published on [FlatPark](https://flatpark.o
 | [bootables](https://bootables.org) | A public catalog of signed bootc images |
 | [branding](https://github.com/tuna-os/branding) | Species marks for installers, ISOs and docs |
 
-Release plumbing ships alongside: [homebrew-tap](https://github.com/tuna-os/homebrew-tap) and [scoop-bucket](https://github.com/tuna-os/scoop-bucket) publish the tools for macOS and Windows, and [bst-ci](https://github.com/tuna-os/bst-ci) carries the shared workflows the image repos build on, with [changelog-action](https://github.com/tuna-os/changelog-action) diffing image package lists for release notes.
+Release plumbing ships alongside: [homebrew-tap](https://github.com/tuna-os/homebrew-tap) and [scoop-bucket](https://github.com/tuna-os/scoop-bucket) publish the tools for macOS and Windows, and [bst-ci](https://github.com/tuna-os/bst-ci) carries the shared workflows the image repos build on.
 
 ## Desktops built from source
 
@@ -103,7 +103,6 @@ The images are built with [BuildStream](https://buildstream.build) on freedeskto
 [Hive](https://github.com/hivecommons/hive) coordinates AI agents across these repositories.
 The TunaOS School and Reef hives run on Kubernetes in AWS with Talos Linux nodes.
 [hive-lite](https://github.com/tuna-os/hive-lite) is a small version of the same pattern in one Go binary.
-[gnome-hive-monitor](https://github.com/tuna-os/gnome-hive-monitor) shows hive status on the desktop, and
 [ccleft](https://github.com/tuna-os/ccleft) shows how much agent quota is left.
 
 ## Documentation
@@ -115,10 +114,6 @@ The TunaOS School and Reef hives run on Kubernetes in AWS with Talos Linux nodes
 | Building and contributing | [Contribute](https://tunaos.org/docs/contribute) |
 
 Most project pages are copied daily from each repository's README and `docs/` folder. To correct one, change it in that repository. [docs](https://github.com/tuna-os/docs) is the site itself.
-
-## Forks
-
-We maintain forks where our builds need them - [libcosmic](https://github.com/tuna-os/libcosmic), [iced](https://github.com/tuna-os/iced), [rust-atomicwrites](https://github.com/tuna-os/rust-atomicwrites), [rdocx](https://github.com/tuna-os/rdocx) - and send fixes upstream.
 
 ## Contributing
 

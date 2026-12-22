@@ -61,9 +61,10 @@ either `.github/scripts/update-index.py` or `scripts/update-index.py`):
 - `Tavern` ✅ · `dualcut` ✅ · `mandelbrot` ✅ · `gtk-office-suite` ✅ ·
   `bootc-installer` ✅ (default branch `dev`)
 
-The four installer repos in tunaos#1183's list no longer live in `tuna-os` —
+The four old installer repos in tunaos#1183's list no longer live in `tuna-os` —
 the API returns 404 for `tuna-installer-{cosmic,kde,niri,xfce}`. They moved
-to the `hanthor` org (or disappeared):
+to the `hanthor` account (or disappeared), and the three there were archived on
+2026-12-22. The live frontends are in `tuna-os/installer`:
 
 - `tuna-installer-kde` → `hanthor/tuna-installer-kde` ✅ migrated (no copy)
 - `tuna-installer-cosmic` → `hanthor/tuna-installer-cosmic` ❌ still carries
