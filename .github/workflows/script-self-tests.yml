@@ -66,7 +66,8 @@ jobs:
           set -euo pipefail
           python3 -m venv "$RUNNER_TEMP/ruff-venv"
           "$RUNNER_TEMP/ruff-venv/bin/python" -m pip install \
-            --disable-pip-version-check 'ruff==0.17.8'
+            --disable-pip-version-check --only-binary :all: --require-hashes \
+            -r scripts/ruff-requirements.txt
           "$RUNNER_TEMP/ruff-venv/bin/ruff" check .
 
   node:
