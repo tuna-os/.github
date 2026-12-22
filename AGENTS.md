@@ -75,7 +75,7 @@ snapshot documents the status requested in
 
 ### Coverage and limits
 
-The configured repo list is `Tavern bootc-installer blueshell docs dualcut
+The configured repo list is `Tavern bootc-installer blueshell docs
 gtk-office-suite mandelbrot`. For each repo's default branch, the
 workflow compares `.github/scripts/update-index.py` with canonical. Without a
 local copy, it looks for a workflow using the shared `publish-flatpak.yml`,
