@@ -100,8 +100,8 @@ where available; static checks alone do not exercise GitHub's runner context.
   in [Testing changes before merge](docs/WORKFLOWS.md#testing-changes-before-merge).
 - **Action input change:** check existing callers and defaults, test both
   omitted and explicit inputs, and exercise a caller against the changed
-  action ref. See the [action reference](.github/actions/ACTIONS.md). Keep
-  shell inputs in `env:`, rather than interpolating them into script text.
+  action ref. See the [action reference](.github/actions/ACTIONS.md) and
+  [Action input security](#action-input-security).
 - **Shared PR template:** preview `.github/PULL_REQUEST_TEMPLATE.md` as
   Markdown and check links and checkboxes before opening the PR.
 
@@ -195,6 +195,24 @@ Use the [workflow security checklist](workflow-templates/README.md) when you
 copy or change a workflow. It covers action pins, job permissions, and review
 evidence. A template is copied into a repository; it does not change existing
 workflows when the template changes.
+
+### Action input security
+
+Pass inputs and event data to a `run:` script through `env:`, never through
+`${{ }}` in the script body. Actions substitutes expressions into the script
+text before Bash parses it, so a value such as `latest; touch /tmp/PWNED` can
+run as a command. Quoting the expression does not close the hole.
+
+```yaml
+- shell: bash
+  env:
+    TAG: ${{ inputs.tag }}
+  run: |
+    printf '%s\n' "$TAG"
+```
+
+See [Safe environment variables in GitHub Actions](docs/ACTION_SECURITY.md) for
+multi-value inputs and which values to trust.
 
 ## Getting help
 
