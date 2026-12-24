@@ -2,7 +2,7 @@
   "name": "declared-checks-tools",
   "private": true,
   "dependencies": {
-    "eslint": "9.39.5",
+    "eslint": "10.17.0",
     "oxlint": "1.98.0"
   }
 }
