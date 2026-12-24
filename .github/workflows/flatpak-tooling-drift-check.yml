@@ -20,8 +20,9 @@ name: Flatpak Tooling Drift Check
 # https://github.com/tuna-os/.github/actions/runs/38267777559
 # blueshell has since migrated (tuna-os/blueshell#85). Re-enable once
 # tuna-os/docs#448 lands; track migration progress in tuna-os/.github#271.
-# Canonical: tuna-os/flatpak-index/scripts/update-index.py. The action copy
-# .github/actions/update-flatpak-index/update-index.py must match byte for byte.
+# Canonical: tuna-os/flatpak-index/scripts/update-index.py. The retired action's
+# copy, .github/actions/update-flatpak-index/update-index.py, is frozen and is
+# not compared (#503).
 # Coverage: REPOS below, at .github/scripts/update-index.py only; no discovery
 # of copies at other paths or new publishers. See AGENTS.md for remediation.
 
@@ -48,11 +49,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          # The canonical update-index.py lives in tuna-os/flatpak-index; the
-          # update-flatpak-index action here is a synced copy of it (#123).
-          # Check that link first, so "matches the action" still means
-          # "matches canonical".
-          ACTION_SHA=$(git hash-object .github/actions/update-flatpak-index/update-index.py)
+          # The canonical update-index.py lives in tuna-os/flatpak-index.
           if ! CANONICAL_SHA=$(gh api "repos/tuna-os/flatpak-index/contents/scripts/update-index.py" --jq '.sha' 2>/dev/null); then
             echo "::error::could not read tuna-os/flatpak-index/scripts/update-index.py (canonical source moved or unreachable)"
             exit 1
@@ -60,10 +57,6 @@ jobs:
           echo "Canonical blob sha (tuna-os/flatpak-index): ${CANONICAL_SHA}"
 
           PROBLEMS=""
-          if [[ "$ACTION_SHA" != "$CANONICAL_SHA" ]]; then
-            echo "::error::.github/actions/update-flatpak-index/update-index.py (${ACTION_SHA}) is out of sync with tuna-os/flatpak-index (${CANONICAL_SHA})"
-            PROBLEMS="${PROBLEMS} .github(action-copy)"
-          fi
 
           # Every repo that publishes to the tuna-os flatpak remote, or held a
           # copy of update-index.py when tunaos#1183 was filed. The four
@@ -125,7 +118,6 @@ jobs:
               echo ""
               echo "- \`(drifted)\`: the repo carries its own \`.github/scripts/update-index.py\` that differs from the canonical [tuna-os/flatpak-index/scripts/update-index.py](https://github.com/tuna-os/flatpak-index/blob/main/scripts/update-index.py). Migrate it to the reusable \`publish-flatpak.yml\` workflow (or the \`publish-flatpak-index\` action) in tuna-os/.github and delete the copy, or port the change back to the canonical script."
               echo "- \`(unwired-or-moved)\`: no local copy and no workflow uses the shared tooling."
-              echo "- \`.github(action-copy)\`: the update-flatpak-index action's copy is out of sync with tuna-os/flatpak-index."
               echo ""
               echo "Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}. See tuna-os/.github#37."
             } > "$BODY_FILE"

@@ -6,9 +6,11 @@ import importlib.util
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -450,6 +452,59 @@ class UpdateFlatpakIndexActionTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("invalid OCI tag: --repo-name", result.stderr)
             self.assertFalse((root / "index" / "static").exists())
+
+
+class DriftCheckTests(unittest.TestCase):
+    """The drift check reads the canonical file but not this frozen copy (#503)."""
+
+    WORKFLOW = Path(__file__).parents[2] / "workflows" / "flatpak-tooling-drift-check.yml"
+    # Stands in for gh: a canonical SHA that this copy does not have, and app
+    # repos that have migrated, except the one named in DRIFTED.
+    GH_STUB = """#!/bin/bash
+case "$*" in
+  *repos/tuna-os/flatpak-index/contents/scripts/update-index.py*) echo canonical-sha ;;
+  *"repos/tuna-os/${DRIFTED:-none}/contents/.github/scripts/update-index.py"*) echo other-sha ;;
+  *contents/.github/scripts/update-index.py*) exit 1 ;;
+  *contents/.github/workflows/publish.yml*)
+    echo "uses: tuna-os/.github/.github/workflows/publish-flatpak.yml@main" ;;
+  *contents/.github/workflows*) echo .github/workflows/publish.yml ;;
+  "issue list"*) ;;
+  "issue create"*) echo "$*" ;;
+  *) echo "unexpected gh call: $*" >&2; exit 1 ;;
+esac
+"""
+
+    def run_check(self, drifted=""):
+        workflow = self.WORKFLOW.read_text(encoding="utf-8")
+        script = textwrap.dedent(workflow.split("        run: |\n", 1)[1])
+        script = re.sub(r"\$\{\{.*?\}\}", "expression", script)
+        with tempfile.TemporaryDirectory() as temp_dir:
+            gh = Path(temp_dir) / "gh"
+            gh.write_text(self.GH_STUB, encoding="utf-8")
+            gh.chmod(0o755)
+            env = {
+                **os.environ,
+                "PATH": f"{temp_dir}{os.pathsep}{os.environ['PATH']}",
+                "DRIFTED": drifted,
+            }
+            return subprocess.run(
+                ["bash", "-c", script],
+                cwd=self.WORKFLOW.parents[2],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+
+    def test_frozen_copy_may_differ_from_canonical(self):
+        result = self.run_check()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("action-copy", result.stdout)
+
+    def test_app_repo_copy_is_still_compared_with_canonical(self):
+        result = self.run_check(drifted="docs")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("detected: docs(drifted) ", result.stdout)
 
 
 if __name__ == "__main__":
