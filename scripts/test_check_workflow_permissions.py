@@ -105,6 +105,30 @@ class TestCheckFile(unittest.TestCase):
             (Path(d) / "ci.yml").write_text("permissions:\n")
             self.assertEqual(len(check.check_file(Path(d) / "ci.yml")), 1)
 
+    def test_leading_document_marker_passes(self):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "ci.yml").write_text("---\npermissions:\n  contents: read\n")
+            self.assertEqual(check.check_file(Path(d) / "ci.yml"), [])
+
+    def test_comment_only_preamble_before_marker_passes(self):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "ci.yml").write_text(
+                "# header\n\n  # indented\n---\npermissions:\n  contents: read\n"
+            )
+            self.assertEqual(check.check_file(Path(d) / "ci.yml"), [])
+
+    def test_second_document_without_permissions_is_violation(self):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "ci.yml").write_text(
+                "---\npermissions:\n  contents: read\n---\nname: other\n"
+            )
+            self.assertEqual(len(check.check_file(Path(d) / "ci.yml")), 1)
+
+    def test_file_without_content_is_violation(self):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "ci.yml").write_text("---\n# nothing here\n")
+            self.assertEqual(len(check.check_file(Path(d) / "ci.yml")), 1)
+
 
 class TestFindWorkflowFiles(unittest.TestCase):
     def test_finds_and_sorts_yml_and_yaml(self):
