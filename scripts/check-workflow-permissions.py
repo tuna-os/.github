@@ -82,7 +82,14 @@ def check_file(path):
     """Return a list of violation strings for one workflow file."""
     violations = []
     text = path.read_text(encoding="utf-8")
-    for document in _iter_documents(text):
+    # A leading `---` leaves an empty (or comment-only) document before it;
+    # skip those. A file with no content at all is still checked, and flagged.
+    documents = [
+        document
+        for document in _iter_documents(text)
+        if any(line.strip() and not line.lstrip().startswith("#") for line in document.splitlines())
+    ] or [""]
+    for document in documents:
         if not _has_top_level_permissions(document):
             violations.append(f"{path}: missing top-level `permissions:` block")
     return violations
