@@ -15,7 +15,8 @@ counts: it grants no scopes, the strictest declaration there is.
 Usage:
     python3 check-workflow-permissions.py .github/workflows [--json] [--quiet]
 
-Exit code is 0 when every workflow is compliant, 1 otherwise.
+Exit code is 0 when every workflow is compliant, 1 on a violation, and 2 when
+the directory does not exist.
 """
 from __future__ import annotations
 
@@ -89,11 +90,7 @@ def check_file(path):
 
 def find_workflow_files(directory):
     """Return the .yml and .yaml files directly inside `directory`, sorted."""
-    if not directory.is_dir():
-        return [f"{directory}: no such directory"]
-
-    files = sorted(list(directory.glob("*.yml")) + list(directory.glob("*.yaml")))
-    return files
+    return sorted(list(directory.glob("*.yml")) + list(directory.glob("*.yaml")))
 
 
 def main(argv=None):
@@ -116,6 +113,10 @@ def main(argv=None):
         help="Emit no output; exit code alone reports the result.",
     )
     args = parser.parse_args(argv)
+
+    if not args.directory.is_dir():
+        print(f"{args.directory}: no such directory", file=sys.stderr)
+        return 2
 
     violations = []
     for path in find_workflow_files(args.directory):
