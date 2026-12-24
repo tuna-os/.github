@@ -58,6 +58,22 @@ class TestHasTopLevelPermissions(unittest.TestCase):
         doc = "permissions: read\n"
         self.assertTrue(check._has_top_level_permissions(doc))
 
+    def test_comment_only_value_is_not_a_declaration(self):
+        doc = "permissions: # TODO\njobs:\n  build:\n"
+        self.assertFalse(check._has_top_level_permissions(doc))
+
+    def test_inline_scalar_with_comment(self):
+        doc = "permissions: read-all # c\n"
+        self.assertTrue(check._has_top_level_permissions(doc))
+
+    def test_empty_inline_map_with_comment(self):
+        doc = "permissions: {} # c\n"
+        self.assertTrue(check._has_top_level_permissions(doc))
+
+    def test_commented_key_with_children(self):
+        doc = "permissions: # c\n  contents: read\n"
+        self.assertTrue(check._has_top_level_permissions(doc))
+
     def test_workflow_call_inputs_then_permissions(self):
         doc = (
             "on:\n  workflow_call:\n    inputs:\n      app-id:\n        type: string\n"

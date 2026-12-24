@@ -68,8 +68,8 @@ def _has_top_level_permissions(document):
                 inline = match.group(2).strip()
                 # An inline value declares intent: a scalar such as
                 # "permissions: read-all", or "permissions: {}", which grants
-                # no scopes at all.
-                has_child = bool(inline)
+                # no scopes at all. A value starting with "#" is only a comment.
+                has_child = bool(inline) and not inline.startswith("#")
             continue
         # indent > 0: a child line inside the permissions block.
         if in_permissions:
