@@ -1,8 +1,8 @@
 #!/bin/bash
 # The one place that turns the action inputs into an update-index.py call.
 # Both update-flatpak-index and publish-flatpak-index run it, so the tag check
-# cannot be present in one and missing in the other. update-index.py must stay
-# byte-identical to its canonical copy (AGENTS.md), so the check lives here.
+# cannot be present in one and missing in the other. update-index.py is a
+# frozen copy that must not change (AGENTS.md), so the check lives here.
 #
 # Inputs arrive as env, never interpolated into a script (AGENTS.md):
 #   OCI_DIR, INDEX_FILE, REPO_NAME, REGISTRY, TAGS, REQUIRE_APPSTREAM

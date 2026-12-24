@@ -1,6 +1,6 @@
 name: "Update Flatpak OCI Index"
 description: >-
-  Synced implementation of update-index.py (canonical: tuna-os/flatpak-index/scripts/update-index.py).
+  Frozen older copy of update-index.py (canonical: tuna-os/flatpak-index/scripts/update-index.py).
   Reads a local OCI layout directory and updates a Flatpak index/static file with the
   published image's digest, architecture, and preserved labels (org.flatpak.* and
   org.freedesktop.appstream.*). Supports AppStream metadata validation to ensure

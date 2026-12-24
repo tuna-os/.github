@@ -6,9 +6,11 @@
 > `publish-flatpak.yml` no longer does. It stays here, unchanged, so pinned
 > callers and the frozen index can still be repaired; do not adopt it.
 
-Canonical, single-source copy of `update-index.py` (tuna-os/tunaos#1183: the
-script was byte-copied — identical git blob `127aed10...` — across 8 repos,
-each independently drifting).
+Holds a frozen older copy of `update-index.py`. The canonical file is
+`tuna-os/flatpak-index/scripts/update-index.py`; this copy is not synced with it
+and may differ. The action was added for tuna-os/tunaos#1183 (the script was
+byte-copied — identical git blob `127aed10...` — across 8 repos, each
+independently drifting).
 
 ## Usage
 
@@ -38,8 +40,8 @@ Each word of `tags` must match the OCI tag grammar
 `run-update-index.sh` holds that check and builds the `update-index.py`
 call. This action and `publish-flatpak-index` both run it, so neither can
 pass a word such as `--repo-name` through to argparse, which would let it
-override an earlier argument. Keep the check there: `update-index.py` must
-stay byte-identical to its canonical copy.
+override an earlier argument. Keep the check there: `update-index.py` is
+frozen and must not change.
 
 ## Migration status
 

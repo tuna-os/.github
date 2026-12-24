@@ -53,8 +53,9 @@ whose jobs hold `packages: write` and `FLATPAK_INDEX_TOKEN`.
 is an interim guard for
 [tuna-os/tunaOS#1183](https://github.com/tuna-os/tunaOS/issues/1183). Its canonical
 source is `tuna-os/flatpak-index/scripts/update-index.py`. The action copy here,
-`.github/actions/update-flatpak-index/update-index.py`, must match it byte for
-byte; the workflow checks that link before classifying application repos.
+`.github/actions/update-flatpak-index/update-index.py`, belongs to a retired
+action. It is a frozen older copy: the workflow does not compare it with
+canonical, and it stays unchanged when canonical changes (#503).
 
 ### Current status
 
@@ -64,8 +65,7 @@ The [last scheduled run, 2026-10-12](https://github.com/tuna-os/.github/actions/
 failed with two drifted repos: `blueshell` and `docs`. The other configured
 repos were migrated. `blueshell` has since migrated
 ([tuna-os/blueshell#85](https://github.com/tuna-os/blueshell/issues/85)), and
-the retired `finupdate` was removed from the list. Both canonical and action
-copies currently have blob `564262b2473e41a049593852c7a5cee0df23d3d3`.
+the retired `finupdate` was removed from the list.
 
 Re-enable the workflow once the last remaining migration lands:
 [tuna-os/docs#448](https://github.com/tuna-os/docs/issues/448). Track migration
@@ -95,8 +95,8 @@ Migrate app repos to the reusable `publish-flatpak.yml` workflow or the shared
 `publish-flatpak-index` / `update-flatpak-index` composite actions, then delete
 their vendored script. Manually copying the canonical script into each app
 leaves the duplication in place. If a local change is needed, port it to
-`tuna-os/flatpak-index/scripts/update-index.py` first and sync the action copy
-here byte for byte.
+`tuna-os/flatpak-index/scripts/update-index.py`; do not sync it into the frozen
+action copy here.
 
 ## Default branches are not all `main`
 
