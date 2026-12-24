@@ -12,7 +12,7 @@ import io
 import json
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -134,10 +134,8 @@ class TestFindWorkflowFiles(unittest.TestCase):
             ["a.yaml", "b.yml"],
         )
 
-    def test_missing_directory_reports_error(self):
-        files = check.find_workflow_files(Path("/no/such/dir/here"))
-        self.assertEqual(len(files), 1)
-        self.assertIn("no such directory", files[0])
+    def test_missing_directory_yields_no_paths(self):
+        self.assertEqual(check.find_workflow_files(Path("/no/such/dir/here")), [])
 
 
 class TestMain(unittest.TestCase):
@@ -163,6 +161,16 @@ class TestMain(unittest.TestCase):
         self.assertEqual(rc, 1)
         payload = json.loads(buf.getvalue())
         self.assertEqual(len(payload["violations"]), 1)
+
+    def test_exit_two_when_directory_missing(self):
+        for flags in ([], ["--json"], ["--quiet"]):
+            with self.subTest(flags=flags):
+                out, err = io.StringIO(), io.StringIO()
+                with redirect_stdout(out), redirect_stderr(err):
+                    rc = check.main(["/no/such/dir", *flags])
+                self.assertEqual(rc, 2)
+                self.assertEqual(out.getvalue(), "")
+                self.assertEqual(err.getvalue(), "/no/such/dir: no such directory\n")
 
     def test_quiet_suppresses_output(self):
         d = self._write_dir(**{"ci.yml": "jobs:\n  build:\n"})

@@ -125,7 +125,8 @@ python3 scripts/test_check_workflow_permissions.py
 
 #### Exit Codes
 - `0`: Compliant — every workflow file declares an explicit top-level `permissions:` block. `permissions: {}` counts: it grants no scopes.
-- `1`: Violation detected — one or more workflow files lack a top-level `permissions:` block (or the specified directory does not exist).
+- `1`: Violation detected — one or more workflow files lack a top-level `permissions:` block.
+- `2`: The specified directory does not exist (message on stderr).
 
 #### Common Failure Scenarios & Troubleshooting
 - **Error:** `❌ 1 workflow(s) missing an explicit top-level permissions block: .github/workflows/foo.yml: missing top-level permissions: block`
