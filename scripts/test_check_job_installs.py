@@ -159,6 +159,87 @@ jobs:
         self.assertEqual(len(findings), 2)
         self.assertTrue(all("--require-hashes" in finding for finding in findings))
 
+    def test_npm_value_option_operands_are_not_packages(self):
+        for option in ("--workspace", "--prefix"):
+            with self.subTest(option=option):
+                text = f"""\
+jobs:
+  build:
+    steps:
+      - run: npm install {option} app
+"""
+                findings = check.scan_workflow_text(text, "ci.yml")
+                self.assertEqual(len(findings), 1)
+                self.assertIn("bare npm install", findings[0])
+                self.assertNotIn("'app'", findings[0])
+
+    def test_npm_exec_and_npx_value_option_operands_are_not_packages(self):
+        for command in ("npm exec", "npx"):
+            for arguments in (
+                "--workspace app eslint",
+                "-w app eslint",
+                "--prefix app eslint",
+                "--prefix app -- eslint",
+                "--workspace app --package=eslint -- eslint",
+                "-f eslint",
+                "-c 'eslint .' --package eslint",
+                "--call 'eslint .' --package eslint",
+                "--package eslint --call 'eslint .'",
+                "--call 'eslint .' eslint",
+            ):
+                with self.subTest(command=command, arguments=arguments):
+                    text = f"""\
+jobs:
+  build:
+    steps:
+      - run: {command} {arguments}
+"""
+                    findings = check.scan_workflow_text(text, "ci.yml")
+                    self.assertEqual(len(findings), 1, findings)
+                    self.assertIn("'eslint'", findings[0])
+
+    def test_more_npm_value_option_operands_are_not_packages(self):
+        for option in (
+            "--audit-level",
+            "--before",
+            "--globalconfig",
+            "--include",
+            "--otp",
+            "--tag",
+        ):
+            with self.subTest(option=option):
+                text = f"""\
+jobs:
+  build:
+    steps:
+      - run: npm install {option} value left-pad
+"""
+                findings = check.scan_workflow_text(text, "ci.yml")
+                self.assertEqual(len(findings), 1, findings)
+                self.assertIn("'left-pad'", findings[0])
+
+    def test_npm_force_short_option_does_not_hide_package(self):
+        text = """\
+jobs:
+  build:
+    steps:
+      - run: npm install -f left-pad
+"""
+        findings = check.scan_workflow_text(text, "ci.yml")
+        self.assertEqual(len(findings), 1)
+        self.assertIn("'left-pad'", findings[0])
+
+    def test_pip_disable_version_check_before_install_is_scanned(self):
+        text = """\
+jobs:
+  build:
+    steps:
+      - run: pip --disable-pip-version-check install requests
+"""
+        findings = check.scan_workflow_text(text, "ci.yml")
+        self.assertEqual(len(findings), 1)
+        self.assertIn("'requests'", findings[0])
+
     def test_shell_command_strings_are_scanned_for_unpinned_installs(self):
         text = """\
 jobs:

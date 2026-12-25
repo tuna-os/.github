@@ -70,16 +70,23 @@ PIP_GLOBAL_OPTIONS = {
 NPM_OPTIONS_WITH_VALUES = {
     "-C",
     "-w",
+    "--audit-level",
+    "--before",
     "--cache",
+    "--globalconfig",
+    "--include",
     "--install-strategy",
     "--loglevel",
     "--omit",
+    "--otp",
     "--prefix",
     "--registry",
     "--scope",
+    "--tag",
     "--userconfig",
     "--workspace",
 }
+NPX_OPTIONS_WITH_VALUES = NPM_OPTIONS_WITH_VALUES | {"-c", "--call"}
 GO_OPTIONS_WITH_VALUES = {
     "C",
     "asmflags",
@@ -204,7 +211,7 @@ def _npm_name_and_pin(argument):
     return name, pin
 
 
-def _package_arguments(tokens):
+def _package_arguments(tokens, options_with_values=OPTIONS_WITH_VALUES):
     """Return non-option arguments from an install command."""
     result = []
     skip_next = False
@@ -214,7 +221,7 @@ def _package_arguments(tokens):
         if skip_next:
             skip_next = False
             continue
-        if token in OPTIONS_WITH_VALUES:
+        if token in options_with_values:
             skip_next = True
             continue
         if token.startswith("-"):
@@ -260,7 +267,7 @@ def _npx_package_arguments(arguments):
             packages.append(token.partition("=")[2])
             index += 1
             continue
-        if token in OPTIONS_WITH_VALUES:
+        if token in NPX_OPTIONS_WITH_VALUES:
             index += 2
             continue
         if token.startswith("-"):
@@ -818,7 +825,7 @@ def _unpinned_packages(kind, arguments):
         arguments = _npx_package_arguments(arguments)
 
     packages = []
-    for argument in _package_arguments(arguments):
+    for argument in _package_arguments(arguments, NPM_OPTIONS_WITH_VALUES):
         name, pin = _npm_name_and_pin(argument)
         if name is None:
             continue
@@ -965,7 +972,7 @@ def scan_workflow_text(text, source):
                         "committed lockfile"
                     )
                     continue
-                if not _package_arguments(arguments):
+                if not _package_arguments(arguments, NPM_OPTIONS_WITH_VALUES):
                     findings.append(
                         f"{source}:{line_number}: bare npm install can install "
                         "unpinned manifest dependencies; use npm ci with a lockfile"
