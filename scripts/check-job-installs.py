@@ -70,16 +70,23 @@ PIP_GLOBAL_OPTIONS = {
 NPM_OPTIONS_WITH_VALUES = {
     "-C",
     "-w",
+    "--audit-level",
+    "--before",
     "--cache",
+    "--globalconfig",
+    "--include",
     "--install-strategy",
     "--loglevel",
     "--omit",
+    "--otp",
     "--prefix",
     "--registry",
     "--scope",
+    "--tag",
     "--userconfig",
     "--workspace",
 }
+NPX_OPTIONS_WITH_VALUES = NPM_OPTIONS_WITH_VALUES | {"-c", "--call"}
 GO_OPTIONS_WITH_VALUES = {
     "C",
     "asmflags",
@@ -260,7 +267,7 @@ def _npx_package_arguments(arguments):
             packages.append(token.partition("=")[2])
             index += 1
             continue
-        if token in OPTIONS_WITH_VALUES:
+        if token in NPX_OPTIONS_WITH_VALUES:
             index += 2
             continue
         if token.startswith("-"):
@@ -814,14 +821,11 @@ def _unpinned_packages(kind, arguments):
                 packages.append(name)
         return packages
 
-    options_with_values = OPTIONS_WITH_VALUES
     if kind in {"npx", "npm-exec"}:
         arguments = _npx_package_arguments(arguments)
-    else:
-        options_with_values = NPM_OPTIONS_WITH_VALUES
 
     packages = []
-    for argument in _package_arguments(arguments, options_with_values):
+    for argument in _package_arguments(arguments, NPM_OPTIONS_WITH_VALUES):
         name, pin = _npm_name_and_pin(argument)
         if name is None:
             continue
