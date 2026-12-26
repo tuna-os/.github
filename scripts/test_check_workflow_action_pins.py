@@ -84,6 +84,14 @@ class TestCheckUsesValue(unittest.TestCase):
     def test_sha_with_inline_comment_is_compliant(self):
         self.assertIsNone(check.check_uses_value(f"actions/checkout@{SHA} # v7"))
 
+    def test_quoted_sha_is_compliant(self):
+        for quote in ('"', "'"):
+            self.assertIsNone(check.check_uses_value(f"{quote}actions/checkout@{SHA}{quote} # v7"))
+
+    def test_quoted_tag_is_violation(self):
+        violation = check.check_uses_value('"actions/checkout@v4"')
+        self.assertIn("`@v4`", violation)
+
     def test_self_repo_ref_is_exempt(self):
         self.assertIsNone(
             check.check_uses_value(
