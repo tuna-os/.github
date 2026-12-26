@@ -44,6 +44,8 @@ from pathlib import Path
 USES_RE = re.compile(r"^\s*(?:-\s+)?uses:\s*(?P<value>.+?)\s*$")
 # An immutable ref is a full 40-character lowercase hex commit SHA.
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+# A Docker image reference is immutable only when pinned to a sha256 digest.
+DOCKER_DIGEST_RE = re.compile(r"@sha256:[0-9a-f]{64}$")
 # A ref is everything after the `@` in a `uses:` value.
 REF_RE = re.compile(r"@(?P<ref>.+)$")
 # The lockfile that `gh actions-lock` writes next to the workflows.
@@ -143,6 +145,13 @@ def check_uses_value(value, self_repo=None, locked=frozenset()):
     value = _strip_inline_comment(value).strip()
     if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
         value = value[1:-1]
+    if value.strip().startswith("docker://"):
+        if DOCKER_DIGEST_RE.search(value.strip()):
+            return None
+        return (
+            f"uses reference `{value.strip()}` is not pinned to an image digest -- "
+            f"use `@sha256:` followed by 64 hex characters"
+        )
     ref = _extract_ref(value)
     if ref is None:
         return None

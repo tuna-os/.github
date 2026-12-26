@@ -72,6 +72,15 @@ class TestCheckUsesValue(unittest.TestCase):
     def test_relative_ref_is_compliant(self):
         self.assertIsNone(check.check_uses_value("./.github/workflows/reusable-lint.yml"))
 
+    def test_docker_tag_is_violation(self):
+        self.assertIn("docker://alpine:3.19", check.check_uses_value("docker://alpine:3.19"))
+
+    def test_docker_digest_is_compliant(self):
+        self.assertIsNone(check.check_uses_value(f"docker://alpine@sha256:{'a' * 64}"))
+
+    def test_docker_short_digest_is_violation(self):
+        self.assertIsNotNone(check.check_uses_value("docker://alpine@sha256:abc"))
+
     def test_sha_with_inline_comment_is_compliant(self):
         self.assertIsNone(check.check_uses_value(f"actions/checkout@{SHA} # v7"))
 
