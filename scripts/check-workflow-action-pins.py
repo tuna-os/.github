@@ -140,7 +140,9 @@ def check_uses_value(value, self_repo=None, locked=frozenset()):
     `locked` holds the `owner/repo@ref` keys that this workflow's lockfile
     entry pins; a tag or branch reference listed there is compliant.
     """
-    value = _strip_inline_comment(value)
+    value = _strip_inline_comment(value).strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+        value = value[1:-1]
     ref = _extract_ref(value)
     if ref is None:
         return None
