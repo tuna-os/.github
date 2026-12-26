@@ -27,6 +27,18 @@ The raise check has two limits. It does not see an edit to a script that a
 `command` metric runs. It does not see code that moves into a path that an
 `exclude` glob already matches. Review such changes by hand.
 
+### Merge queues
+
+A required check in a merge queue sees slack that no single pull request
+caused. Two pull requests that each remove one count pass alone, because each
+lowers the budget by one. Queued together, the first lowers the count by two
+against a budget that fell by one, and the check fails. Set
+`allow-under-budget: true` on that job. A count below its budget then gives a
+`notice` annotation and a status of `under budget` in the summary, and the
+check passes. The check still fails on a count over its budget, on an
+unlabelled budget raise and on an unlabelled change of definition. Lower the
+budgets after the merge with `tighten` (below).
+
 Slack fails because a budget with room in it is a budget that nobody holds.
 The fix is one edit, and the error states it:
 
@@ -68,6 +80,49 @@ The action needs Python 3.11 or later on the runner, and no packages. The
 | `base-ref` | the pull request base | The branch for the raise check. |
 | `python` | `python3` | The interpreter. |
 | `only` | empty | Space-separated metric names. Empty checks all metrics. |
+| `allow-under-budget` | `false` | `true` reports a count below its budget as a notice, not a failure. |
+| `tighten` | `false` | `true` lowers each budget to its count in the working tree, instead of checking. |
+
+| Output | Meaning |
+|---|---|
+| `tightened` | `true` when `tighten` changed the budget file, otherwise `false`. |
+
+## Tightening budgets after a merge
+
+With `tighten: true`, the action runs `ratchet.py tighten`: it counts each
+metric and writes `budget = <count>` for each metric that is under its budget.
+It keeps the comments and the rest of the file, never raises a budget, and
+leaves a metric that is over its budget as it is. It does not commit. A job
+on the default branch can follow it with a step that opens a pull request, so
+the merge queue lands the change:
+
+```yaml
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  tighten:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - id: ratchet
+        uses: tuna-os/.github/.github/actions/count-ratchet@<reviewed-main-sha> # main
+        with:
+          tighten: "true"
+      - if: steps.ratchet.outputs.tightened == 'true'
+        run: git diff -- .ratchet.toml   # open the pull request here
+```
+
+`only` limits the metrics to tighten. The `tightened` output is `true` only
+when the file changed. The pull request that this job opens lowers budgets,
+so it needs no raise label.
 
 ## The budget file
 
@@ -122,7 +177,9 @@ value replaces the default value. The two lists do not merge.
 python3 ratchet.py check                  # count and apply the rules (no raise check)
 python3 ratchet.py check --base-ref main  # also compare budgets with origin/main
 python3 ratchet.py check --json           # print counts only
+python3 ratchet.py check --allow-under-budget  # a count below its budget is a notice
 python3 ratchet.py tighten                # lower each budget to its count
+python3 ratchet.py tighten --only unwrap  # only the named metrics
 ```
 
 Run the commands from the repository root, with `ratchet.py` from a
@@ -131,7 +188,8 @@ checkout of `tuna-os/.github`. `tighten` does not raise a budget.
 ## Budget files with one number
 
 `ratchet.py number` applies the same rules to a count that another tool
-makes, against a file that holds one integer.
+makes, against a file that holds one integer. It accepts
+`--allow-under-budget` too.
 
 ## Tests
 

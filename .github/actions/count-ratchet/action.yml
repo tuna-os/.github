@@ -4,9 +4,11 @@ description: >-
   undated advisory ignores, anything a regex or a command can count) at a
   budget that only goes down. Fails when a count is over its budget, when a
   count is under its budget (the error names the exact new budget, so slack
-  cannot build up), and when a pull request raises a budget or changes what a
+  cannot build up; `allow-under-budget` makes that a notice), and when a pull
+  request raises a budget or changes what a
   metric counts against the base branch without the raise label. Writes a
-  job-summary table. The checker is a standard-library Python script that
+  job-summary table. With `tighten`, it lowers each budget in the config file
+  to its measured count instead of checking. The checker is a standard-library Python script that
   travels with the action.
 
 inputs:
@@ -36,11 +38,35 @@ inputs:
     description: Space-separated metric names to check. Empty checks all.
     required: false
     default: ""
+  allow-under-budget:
+    description: >-
+      "true" reports a count below its budget as a notice and does not fail.
+      A count over its budget, an unlabelled budget raise and an unlabelled
+      change of definition still fail. Use it for a check that runs in a merge
+      queue, where two changes that each lower a count pass alone and fail
+      together.
+    required: false
+    default: "false"
+  tighten:
+    description: >-
+      "true" writes each budget in the config file down to its measured count
+      and does not check or fail on a count. It never raises a budget, and it
+      does not commit. The caller opens the pull request.
+    required: false
+    default: "false"
+
+outputs:
+  tightened:
+    description: >-
+      "true" when tighten rewrote the config file, "false" when no budget
+      changed or tighten was off.
+    value: ${{ steps.ratchet.outputs.tightened || 'false' }}
 
 runs:
   using: composite
   steps:
     - name: Count ratchet
+      id: ratchet
       shell: bash
       env:
         RATCHET_CONFIG: ${{ inputs.config }}
@@ -50,11 +76,17 @@ runs:
         RATCHET_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
         RATCHET_PYTHON: ${{ inputs.python }}
         RATCHET_ONLY: ${{ inputs.only }}
+        RATCHET_ALLOW_UNDER_BUDGET: ${{ inputs.allow-under-budget }}
+        RATCHET_TIGHTEN: ${{ inputs.tighten }}
         RATCHET_ACTION_PATH: ${{ github.action_path }}
       run: |
         set -euo pipefail
         base="${RATCHET_BASE_INPUT:-$RATCHET_PR_BASE}"
-        args=(check --config "$RATCHET_CONFIG" --base-ref "$base")
+        if [ "$RATCHET_TIGHTEN" = "true" ]; then
+          args=(tighten --config "$RATCHET_CONFIG")
+        else
+          args=(check --config "$RATCHET_CONFIG" --base-ref "$base")
+        fi
         if [ -n "$RATCHET_ONLY" ]; then
           read -ra only <<<"$RATCHET_ONLY"
           args+=(--only "${only[@]}")

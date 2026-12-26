@@ -117,9 +117,9 @@ class RuleTests(unittest.TestCase):
         self.repo.write(".ratchet.toml", CONFIG.format(budget=budget))
         self.repo.commit_as_base()
 
-    def check(self, budget, labels="[]", base_ref="main", event="pull_request"):
+    def check(self, budget, labels="[]", base_ref="main", event="pull_request", extra=()):
         self.repo.write(".ratchet.toml", CONFIG.format(budget=budget))
-        return self.repo.run("check", "--base-ref", base_ref, "--labels", labels,
+        return self.repo.run("check", "--base-ref", base_ref, "--labels", labels, *extra,
                              env={"GITHUB_EVENT_NAME": event})
 
     def test_exact_budget_passes_and_excludes_tests(self):
@@ -140,6 +140,54 @@ class RuleTests(unittest.TestCase):
         code, out = self.check(5)
         self.assertEqual(code, 1)
         self.assertIn("set `budget = 2` under [metrics.unwrap]", out)
+
+    def test_allow_under_budget_reports_a_notice_and_passes(self):
+        self.base(5)
+        code, out = self.check(5, extra=("--allow-under-budget",))
+        self.assertEqual(code, 0, out)
+        self.assertIn("notice: unwrap: 2 < budget 5", out)
+        self.assertIn("set `budget = 2` under [metrics.unwrap]", out)
+        self.assertIn("under budget", out)
+        self.assertNotIn("error:", out)
+
+    def test_allow_under_budget_emits_a_workflow_notice(self):
+        self.base(5)
+        buf = io.StringIO()
+        saved = {k: os.environ.pop(k, None) for k in ("GITHUB_STEP_SUMMARY", "GITHUB_ACTIONS")}
+        os.environ["GITHUB_ACTIONS"] = "true"
+        try:
+            with contextlib.redirect_stdout(buf):
+                code = ratchet.main(["check", "--root", str(self.repo.root),
+                                     "--allow-under-budget"])
+        finally:
+            os.environ.pop("GITHUB_ACTIONS", None)
+            for k, v in saved.items():
+                if v is not None:
+                    os.environ[k] = v
+        out = buf.getvalue()
+        self.assertEqual(code, 0, out)
+        self.assertIn("::notice::unwrap: 2 < budget 5", out)
+
+    def test_allow_under_budget_still_fails_over_budget(self):
+        self.base(1)
+        code, out = self.check(1, extra=("--allow-under-budget",))
+        self.assertEqual(code, 1)
+        self.assertIn("2 > budget 1", out)
+
+    def test_allow_under_budget_still_fails_an_unlabelled_raise(self):
+        self.repo.write("src/more.rs", "fn b() { a.unwrap(); }\n")
+        self.base(2)
+        code, out = self.check(4, extra=("--allow-under-budget",))
+        self.assertEqual(code, 1)
+        self.assertIn("budget raised 2 -> 4", out)
+
+    def test_slack_fails_without_the_flag_in_the_merge_queue_case(self):
+        self.base(5)
+        code, _ = self.check(5, base_ref="", event="merge_group")
+        self.assertEqual(code, 1)
+        code, out = self.check(5, base_ref="", event="merge_group",
+                               extra=("--allow-under-budget",))
+        self.assertEqual(code, 0, out)
 
     def test_raise_without_label_fails(self):
         self.repo.write("src/more.rs", "fn b() { a.unwrap(); }\n")
@@ -296,6 +344,39 @@ class RuleTests(unittest.TestCase):
         self.assertIn("budget = 2\n", text)
         self.assertIn("# trailing comment", text)
 
+    def test_tighten_reports_whether_it_changed_the_file(self):
+        out_file = self.repo.root / "gh-output"
+        os.environ["GITHUB_OUTPUT"] = str(out_file)
+        try:
+            self.repo.write(".ratchet.toml", CONFIG.format(budget=9))
+            self.assertEqual(self.repo.run("tighten")[0], 0)
+            self.assertIn("tightened=true\n", out_file.read_text())
+            out_file.write_text("")
+            self.assertEqual(self.repo.run("tighten")[0], 0)
+            self.assertIn("tightened=false\n", out_file.read_text())
+        finally:
+            os.environ.pop("GITHUB_OUTPUT", None)
+
+    def test_tighten_never_raises_a_budget(self):
+        self.repo.write(".ratchet.toml", CONFIG.format(budget=1))
+        code, out = self.repo.run("tighten")
+        self.assertEqual(code, 0)
+        self.assertIn("over budget", out)
+        self.assertIn("budget = 1\n", (self.repo.root / ".ratchet.toml").read_text())
+
+    def test_tighten_only_touches_the_named_metrics(self):
+        self.repo.write(".ratchet.toml", CONFIG.format(budget=9) + textwrap.dedent("""
+            [metrics.todo]
+            pattern = 'TODO'
+            budget = 7
+        """))
+        self.repo.write("a.txt", "TODO\n")
+        code, _ = self.repo.run("tighten", "--only", "todo")
+        self.assertEqual(code, 0)
+        text = (self.repo.root / ".ratchet.toml").read_text()
+        self.assertIn("budget = 9\n", text)
+        self.assertIn("budget = 1\n", text)
+
 
 class CommandMetricTests(unittest.TestCase):
     def setUp(self):
@@ -382,6 +463,14 @@ class NumberModeTests(unittest.TestCase):
         code, out = self.number(8, 10)
         self.assertEqual(code, 1)
         self.assertIn("echo 8 > .lint-budget", out)
+
+    def test_allow_under_budget_passes_with_a_notice(self):
+        self.repo.write(".lint-budget", "10\n")
+        code, out = self.repo.run("number", "--name", "lint", "--count", "8",
+                                  "--budget-file", ".lint-budget", "--base-ref", "main",
+                                  "--allow-under-budget")
+        self.assertEqual(code, 0, out)
+        self.assertIn("notice: lint: 8 < budget 10", out)
 
     def test_raise_needs_label(self):
         self.assertEqual(self.number(12, 12)[0], 1)
