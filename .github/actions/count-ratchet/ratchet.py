@@ -5,12 +5,16 @@ Two modes share one set of rules:
 
   ratchet.py check   [--config .ratchet.toml] [--base-ref main] [--labels JSON]
   ratchet.py number  --name NAME --count N --budget-file FILE [...]
-  ratchet.py tighten [--config .ratchet.toml]   # write budget = count locally
+  ratchet.py tighten [--config .ratchet.toml] [--only NAME ...]
+                                                # write budget = count
 
 The rules, for every metric:
 
   count > budget          fail: the change added what the metric counts.
   count < budget          fail: slack. The error names the exact new budget.
+                          With --allow-under-budget it is a notice instead
+                          (for a merge queue, where two changes that each
+                          remove one count pass alone and fail together).
   budget > base budget    fail on a pull request, unless it has the raise label.
   metric deleted          treated as a raise.
   definition changed      treated as a raise: a new pattern, command or glob
@@ -329,9 +333,15 @@ class Result:
     redefined: bool = False
 
 
-def judge(results, base_budgets, removed, is_pr, labels, raise_label, edit_hint):
-    """Attach problems to each result; return the list of failure messages."""
+def judge(results, base_budgets, removed, is_pr, labels, raise_label, edit_hint,
+          allow_under_budget=False, notices=None):
+    """Attach problems to each result; return the list of failure messages.
+
+    With allow_under_budget, a count below its budget adds a message to
+    `notices` and does not fail.
+    """
     failures = []
+    notices = [] if notices is None else notices
     raise_ok = raise_label in labels
     for r in results:
         if r.count > r.budget:
@@ -341,11 +351,16 @@ def judge(results, base_budgets, removed, is_pr, labels, raise_label, edit_hint)
                 f"{r.count - r.budget}; remove them rather than raise the budget."
             )
         elif r.count < r.budget:
-            r.problems.append("slack")
-            failures.append(
+            msg = (
                 f"{r.name}: {r.count} < budget {r.budget}. Lock in the improvement: "
                 f"{edit_hint(r.name, r.count)}"
             )
+            if allow_under_budget:
+                r.problems.append("under budget")
+                notices.append(msg)
+            else:
+                r.problems.append("slack")
+                failures.append(msg)
         if is_pr and r.base_budget is not None and r.budget > r.base_budget:
             if raise_ok:
                 r.problems.append("raised (label)")
@@ -398,7 +413,7 @@ def summary_table(results, removed, title):
     return "\n".join(rows) + "\n"
 
 
-def emit(results, removed, failures, title):
+def emit(results, removed, failures, title, notices=()):
     for r in results:
         print(f"{r.name}: count {r.count}, budget {r.budget}"
               + ("" if r.base_budget is None else f", base budget {r.base_budget}"))
@@ -415,6 +430,8 @@ def emit(results, removed, failures, title):
     else:
         print("\n" + table)
     gha = os.environ.get("GITHUB_ACTIONS") == "true"
+    for msg in notices:
+        print(f"::notice::{msg}" if gha else f"notice: {msg}")
     for msg in failures:
         print(f"::error::{msg}" if gha else f"error: {msg}")
     return 1 if failures else 0
@@ -532,8 +549,10 @@ def cmd_check(args) -> int:
             f"(or run `python3 <count-ratchet>/ratchet.py tighten`)."
         )
 
-    failures = judge(results, base_budgets, removed, is_pr, labels, args.raise_label, hint)
-    return emit(results, removed, failures, args.title or f"Ratchet ({args.config})")
+    notices = []
+    failures = judge(results, base_budgets, removed, is_pr, labels, args.raise_label, hint,
+                     args.allow_under_budget, notices)
+    return emit(results, removed, failures, args.title or f"Ratchet ({args.config})", notices)
 
 
 def cmd_tighten(args) -> int:
@@ -541,9 +560,12 @@ def cmd_tighten(args) -> int:
     cfg_path = root / args.config
     text = cfg_path.read_text(encoding="utf-8")
     metrics = parse_config(text, args.config)
+    if args.only:
+        metrics = {k: v for k, v in metrics.items() if k in args.only}
     files = [f for f in tracked_files(root) if f != Path(args.config).as_posix()]
     needs_rust_tests = any(m.exclude_rust_tests for m in metrics.values())
     rust_tests = rust_test_files(root, files) if needs_rust_tests else set()
+    original = text
     for m in metrics.values():
         if m.pattern is not None:
             count, _ = count_pattern(m, root, files, rust_tests)
@@ -557,7 +579,14 @@ def cmd_tighten(args) -> int:
                 f"{m.name}: {count} > {m.budget}, over budget; "
                 "not raised (raise it by hand, with the label)"
             )
-    cfg_path.write_text(text, encoding="utf-8")
+    changed = text != original
+    if changed:
+        cfg_path.write_text(text, encoding="utf-8")
+    # A caller step reads this to decide whether to open a pull request.
+    out = os.environ.get("GITHUB_OUTPUT")
+    if out:
+        with open(out, "a", encoding="utf-8") as fh:
+            fh.write(f"tightened={'true' if changed else 'false'}\n")
     return 0
 
 
@@ -580,8 +609,10 @@ def cmd_number(args) -> int:
     def hint(name, n):
         return f"write {n} to {args.budget_file} (`echo {n} > {args.budget_file}`)."
 
-    failures = judge(results, {}, [], is_pr, labels, args.raise_label, hint)
-    return emit(results, [], failures, args.title or f"Ratchet ({args.budget_file})")
+    notices = []
+    failures = judge(results, {}, [], is_pr, labels, args.raise_label, hint,
+                     args.allow_under_budget, notices)
+    return emit(results, [], failures, args.title or f"Ratchet ({args.budget_file})", notices)
 
 
 def main(argv=None) -> int:
@@ -599,6 +630,9 @@ def main(argv=None) -> int:
         sp.add_argument("--raise-label",
                         default=os.environ.get("RATCHET_RAISE_LABEL") or DEFAULT_LABEL)
         sp.add_argument("--title", default="")
+        sp.add_argument("--allow-under-budget", action="store_true",
+                        default=os.environ.get("RATCHET_ALLOW_UNDER_BUDGET") == "true",
+                        help="report count < budget as a notice instead of a failure")
 
     c = sub.add_parser("check", help="count every metric and apply the rules")
     shared(c)
@@ -609,9 +643,10 @@ def main(argv=None) -> int:
                    default=os.environ.get("RATCHET_ACTION_PATH", str(Path(__file__).parent)))
     c.set_defaults(func=cmd_check)
 
-    t = sub.add_parser("tighten", help="lower each budget to its count (local use)")
+    t = sub.add_parser("tighten", help="lower each budget to its count")
     t.add_argument("--root", default=".")
     t.add_argument("--config", default=DEFAULT_CONFIG)
+    t.add_argument("--only", nargs="*", help="limit to these metric names")
     t.add_argument("--action-path", default=str(Path(__file__).parent))
     t.set_defaults(func=cmd_tighten)
 
