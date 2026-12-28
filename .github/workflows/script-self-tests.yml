@@ -52,6 +52,7 @@ jobs:
             scripts/test_check_job_installs.py \
             scripts/test_check_publishing_workflow_rulesets.py \
             scripts/test-declared-checks.py \
+            scripts/test_fuzz_workflow_checkers.py \
             .github/scripts/test_ci_contract.py \
             .github/scripts/test_fork_safety.py \
             .github/scripts/test_workflow_introspector.py \

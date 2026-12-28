@@ -42,6 +42,9 @@ class TestExtractRef(unittest.TestCase):
     def test_relative_ref_has_no_ref(self):
         self.assertIsNone(check._extract_ref("./.github/workflows/reusable-lint.yml"))
 
+    def test_trailing_at_sign_has_empty_ref(self):
+        self.assertEqual(check._extract_ref("actions/checkout@"), "")
+
 
 class TestStripInlineComment(unittest.TestCase):
     def test_trips_at_space_hash(self):
@@ -71,6 +74,10 @@ class TestCheckUsesValue(unittest.TestCase):
 
     def test_relative_ref_is_compliant(self):
         self.assertIsNone(check.check_uses_value("./.github/workflows/reusable-lint.yml"))
+
+    def test_trailing_at_sign_is_violation(self):
+        violation = check.check_uses_value("actions/checkout@")
+        self.assertIn("mutable ref", violation)
 
     def test_docker_tag_is_violation(self):
         self.assertIn("docker://alpine:3.19", check.check_uses_value("docker://alpine:3.19"))
