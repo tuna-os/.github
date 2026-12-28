@@ -36,9 +36,9 @@ def _extract_ref_before_fix(value):
     return fuzz.pins_mod.REF_RE.search(value).group("ref")
 
 
-def _check(data, lock=None, stats=None):
+def _check(data, stats=None):
     with tempfile.TemporaryDirectory() as directory:
-        return fuzz.check_mutant(Path(directory), "mutant.yml", lock, data, stats)
+        return fuzz.check_mutant(Path(directory), "mutant.yml", data, stats)
 
 
 class TestBaseline(unittest.TestCase):
@@ -54,12 +54,32 @@ class TestBaseline(unittest.TestCase):
         fuzz.run_fuzz(CORPUS, ITERATIONS, SEED, stats)
         self.assertGreater(stats["property_mutable_refs"], ITERATIONS // 4)
 
-    def test_corpus_passes_unmodified_with_its_lockfile(self):
+    def test_corpus_passes_unmodified(self):
         with tempfile.TemporaryDirectory() as directory:
-            for name, filename, data, lock in CORPUS:
+            for name, filename, data in CORPUS:
                 self.assertEqual(
-                    fuzz.check_mutant(Path(directory), filename, lock, data), [], msg=name
+                    fuzz.check_mutant(Path(directory), filename, data), [], msg=name
                 )
+
+    def test_corpus_tag_refs_need_the_lockfile_the_fuzzer_leaves_out(self):
+        # Oracle (b) runs with no actions.lock. That only means something if the
+        # corpus has tag refs that the checker rejects without one and accepts
+        # with one, so the rewrite to a SHA is what makes them pass.
+        tag_ref_files = 0
+        for directory in fuzz.CORPUS_DIRS:
+            lock = directory / "actions.lock"
+            if not lock.is_file():
+                continue
+            for workflow in sorted(directory.glob("*.yml")):
+                with tempfile.TemporaryDirectory() as scratch:
+                    bare = Path(scratch) / workflow.name
+                    bare.write_bytes(workflow.read_bytes())
+                    without_lock = fuzz.pins_mod.check_file(bare)
+                    (Path(scratch) / "actions.lock").write_bytes(lock.read_bytes())
+                    with_lock = fuzz.pins_mod.check_file(bare)
+                self.assertEqual(with_lock, [], msg=str(workflow))
+                tag_ref_files += bool(without_lock)
+        self.assertGreater(tag_ref_files, 0)
 
     def test_cli_exits_zero(self):
         proc = subprocess.run(
@@ -100,10 +120,9 @@ class TestOracleCanFail(unittest.TestCase):
             return real(path, self_repo)
 
         data = b"steps:\n  - uses: actions/checkout@v1\n"
-        lock = b"workflows:\n    '.github/workflows/mutant.yml':\n        - 'actions/checkout@v1'\n"
-        self.assertEqual(_check(data, lock), [])
+        self.assertEqual(_check(data), [])
         with mock.patch.object(fuzz.pins_mod, "check_file", rejects_pins):
-            failures = _check(data, lock)
+            failures = _check(data)
         self.assertEqual([name for name, _ in failures], ["action-pins-sha-property"])
         self.assertIn("valid pin rejected", failures[0][1])
 
@@ -137,7 +156,7 @@ class TestByteMutations(unittest.TestCase):
         rng = random.Random(SEED)
         invalid = nul = lone_cr = 0
         for _ in range(ITERATIONS * 2):
-            _, _, base, _ = rng.choice(CORPUS)
+            _, _, base = rng.choice(CORPUS)
             mutant = fuzz.mutate_bytes(rng, base)
             try:
                 text = mutant.decode("utf-8")
@@ -160,7 +179,7 @@ class TestByteMutations(unittest.TestCase):
                 return original(text)
 
             with mock.patch.object(fuzz.filters_mod, "find_pr_path_filters", spy):
-                fuzz.check_mutant(Path(directory), "m.yml", None, b"on:\r  push:\r\n")
+                fuzz.check_mutant(Path(directory), "m.yml", b"on:\r  push:\r\n")
             self.assertEqual(seen, ["on:\r  push:\r\n"])
 
 

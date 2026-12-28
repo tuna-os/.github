@@ -15,11 +15,11 @@ find_unreadable_triggers and scan_workflow_text), asserting two oracles:
     (DOCUMENTED_EXCEPTIONS -- today only UnicodeDecodeError, for input that is
     not valid UTF-8); anything else is a crash.
 (b) replacing every `uses:` ref with a fixed 40-hex SHA leaves no action-pins
-    violation, so pinning never creates one. A mutant runs next to a copy of
-    its corpus `actions.lock`, so the unmodified workflows pass with their tag
-    refs (`@v7.0.1`) and the rewrite swaps real mutable refs for SHAs. The
-    pinned text is then checked in a directory with no lockfile, so a lock
-    entry cannot mask a checker that rejects a valid pin. Only an unpinned
+    violation, so pinning never creates one. The check runs in a directory
+    with no `actions.lock`, so no lockfile entry can mask a checker that
+    rejects a valid pin. The corpus workflows use tag refs (`@v7.0.1`) that
+    their lockfile allows; the rewrite swaps those for SHAs, so the property
+    holds only if the SHA form passes on its own. Only an unpinned
     `docker://` image is exempt: the rewrite does not touch it.
 
 Mutants are bytes. Besides character edits they carry NUL bytes, lone CR and
@@ -59,7 +59,6 @@ PIN_SHA = "0" * 40
 # A `uses:` line as the action-pins checker reads it, split into key and value.
 USES_LINE_RE = re.compile(r"^(?P<head>\s*(?:-\s+)?uses:\s*)(?P<value>.+?)\s*$")
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
-LOCKFILE_NAME = "actions.lock"
 
 # Characters worth inserting: YAML structure, quotes, comments and plain text.
 MUTATION_ALPHABET = list("#:[]{}|>-@'\"!*&?,.= \t\nabcdefghijklmnopqrstuvwxyz0123456789")
@@ -85,21 +84,19 @@ installs_mod = _load_module("fuzz_installs", "check-job-installs.py")
 
 
 def load_corpus(directories=CORPUS_DIRS):
-    """Return [(name, filename, data, lock), ...] for every workflow file.
+    """Return [(name, filename, data), ...] for every workflow file.
 
-    `name` is the repo-relative path, `filename` the bare file name that the
-    lockfile keys on, `data` the file as bytes and `lock` the bytes of the
-    `actions.lock` beside it (None when the directory has none).
+    `name` is the repo-relative path, `filename` the bare file name and `data`
+    the file as bytes. Decoding is left to `mutate_bytes`, which fails with
+    UnicodeDecodeError on a corpus file that is not UTF-8.
     """
     corpus = []
     for directory in directories:
         if not directory.is_dir():
             continue
-        lockfile = directory / LOCKFILE_NAME
-        lock = lockfile.read_bytes() if lockfile.is_file() else None
         paths = sorted(directory.glob("*.yml")) + sorted(directory.glob("*.yaml"))
         for path in paths:
-            corpus.append((str(path.relative_to(ROOT)), path.name, path.read_bytes(), lock))
+            corpus.append((str(path.relative_to(ROOT)), path.name, path.read_bytes()))
     return corpus
 
 
@@ -216,26 +213,17 @@ def _is_unpinned_docker(violation):
     return violation.startswith("uses reference `docker://")
 
 
-def check_mutant(sandbox, filename, lock, data, stats=None):
+def check_mutant(sandbox, filename, data, stats=None):
     """Run both oracles on one mutant; return [(oracle, detail), ...] failures.
 
-    `sandbox` is a scratch directory. The mutant is written as `filename` next
-    to a copy of `lock` (the corpus `actions.lock`, or None), so lockfile
-    entries apply as they do in the repository. `stats`, when given, counts
-    the oracle (b) runs ("property_checks") and those that rewrote a mutable
-    ref ("property_mutable_refs").
+    `sandbox` is a scratch directory with no `actions.lock`, so every mutable
+    `uses:` ref in the mutant is a violation for the action-pins reader and
+    only a SHA passes. `stats`, when given, counts the oracle (b) runs
+    ("property_checks") and those that rewrote a mutable ref
+    ("property_mutable_refs").
     """
     failures = []
-    locked_dir = sandbox / "locked"
-    bare_dir = sandbox / "bare"
-    locked_dir.mkdir(exist_ok=True)
-    bare_dir.mkdir(exist_ok=True)
-    lock_path = locked_dir / LOCKFILE_NAME
-    if lock is None:
-        lock_path.unlink(missing_ok=True)
-    else:
-        lock_path.write_bytes(lock)
-    path = locked_dir / filename
+    path = sandbox / filename
     path.write_bytes(data)
     calls = [
         ("check-workflow-permissions.check_file", lambda: permissions_mod.check_file(path)),
@@ -266,9 +254,8 @@ def check_mutant(sandbox, filename, lock, data, stats=None):
         # Oracle (b) runs on every readable mutant, passing or not: whatever
         # mutable refs the mutant holds, pinning them must leave no violation.
         pinned_text, rewritten = _pin_uses_refs(data.decode("utf-8"))
-        bare_path = bare_dir / filename
-        bare_path.write_text(pinned_text, encoding="utf-8", newline="\n")
-        result, error = _attempt(lambda: pins_mod.check_file(bare_path))
+        path.write_text(pinned_text, encoding="utf-8", newline="\n")
+        result, error = _attempt(lambda: pins_mod.check_file(path))
         if stats is not None:
             stats["property_checks"] = stats.get("property_checks", 0) + 1
             if rewritten:
@@ -294,9 +281,9 @@ def run_fuzz(corpus, iterations, seed, stats=None):
     with tempfile.TemporaryDirectory(prefix="fuzz-workflow-checkers-") as directory:
         sandbox = Path(directory)
         for iteration in range(iterations):
-            name, filename, base, lock = rng.choice(corpus)
+            name, filename, base = rng.choice(corpus)
             mutant = mutate_bytes(rng, base)
-            failures = check_mutant(sandbox, filename, lock, mutant, stats)
+            failures = check_mutant(sandbox, filename, mutant, stats)
             if failures:
                 return iteration, name, mutant, failures
     return None
@@ -312,11 +299,7 @@ def main(argv=None):
     if args.iterations < 1:
         print("error: --iterations must be at least 1", file=sys.stderr)
         return 2
-    try:
-        corpus = load_corpus()
-    except UnicodeDecodeError as exc:
-        print(f"error: cannot decode corpus workflow: {exc}", file=sys.stderr)
-        return 2
+    corpus = load_corpus()
     if not corpus:
         print("error: no workflow files found in the corpus directories", file=sys.stderr)
         return 2
