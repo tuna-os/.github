@@ -455,7 +455,14 @@ Exit code `1` reports uncovered refs; API/configuration errors exit `2`.
 ### 11. `fuzz-workflow-checkers.py`
 
 #### Purpose & Policy Background
-Mutation-fuzzes the hand-written workflow readers ([tuna-os/.github#521](https://github.com/tuna-os/.github/issues/521)): the permissions, action-pins and path-filter checkers and the job-installs scanner parse workflow text with regexes and indentation rules, not a YAML parser, and each gates pull requests. The fuzzer mutates the workflows in `.github/workflows/` and `project-starter/.github/workflows/` (character insert, delete and duplicate, NUL and CR bytes, odd indentation) and feeds every mutant to `check_file`, `find_pr_path_filters`, `find_unreadable_triggers` and `scan_workflow_text`, asserting (a) no exception other than a documented one (`UnicodeDecodeError`) and (b) that replacing every `uses:` ref in a passing file with a 40-hex SHA never creates a new action-pins violation. On failure it prints the seed, the iteration and the failing input. Standard library only, like the checks themselves.
+Mutation-fuzzes the hand-written workflow readers ([tuna-os/.github#521](https://github.com/tuna-os/.github/issues/521)): the permissions, action-pins and path-filter checkers and the job-installs scanner parse workflow text with regexes and indentation rules, not a YAML parser, and each gates pull requests. The fuzzer mutates the workflows in `.github/workflows/` and `project-starter/.github/workflows/` and feeds every mutant to `check_file`, `find_pr_path_filters`, `find_unreadable_triggers` and `scan_workflow_text`. Mutants are bytes. The edits are character insert, delete and duplicate, line duplicate, a cut after an `@` (an empty ref), NUL bytes, lone CR and CRLF, odd indentation, and invalid UTF-8.
+
+It asserts two oracles:
+
+- **(a) No crash.** A reader raises nothing except a documented exception. The only one is `UnicodeDecodeError`, which the file readers raise on invalid UTF-8 and which the fuzzer triggers with its invalid-byte mutation.
+- **(b) Pinning never creates a violation.** A mutant is checked next to a copy of its corpus `actions.lock`, so the unmodified workflows pass with their tag refs. Every `uses:` ref in the mutant is then replaced by a 40-hex SHA and the result is checked in a directory with no lockfile. It must have no violation, so a checker that rejects a valid pin fails. An unpinned `docker://` image is the one exemption, because the rewrite leaves it alone.
+
+On success it prints how many times oracle (b) ran and how many of those rewrote a mutable ref. On failure it prints the seed, the iteration, the oracle and the failing input, as text and as exact bytes. Standard library only, like the checks themselves. `scripts/test_fuzz_workflow_checkers.py` also shows that the fuzzer can fail: it puts back the trailing-`@` crash in `check-workflow-action-pins.py`, and stubs a checker that rejects a valid pin, and expects a failure for each.
 
 #### CLI Usage & Examples
 ```bash
@@ -468,7 +475,7 @@ python3 scripts/test_fuzz_workflow_checkers.py
 
 #### Exit Codes
 - `0`: No crashes and no property failures across all iterations.
-- `1`: A reader crashed or the SHA-pinning property failed; the output names the seed, iteration and input.
+- `1`: A reader crashed or oracle (b) failed; the output names the seed, iteration and input.
 - `2`: Usage error (no corpus workflows found, or `--iterations` below 1).
 
 ---

@@ -14,16 +14,25 @@ find_unreadable_triggers and scan_workflow_text), asserting two oracles:
 (a) the reader raises no exception other than a documented one
     (DOCUMENTED_EXCEPTIONS -- today only UnicodeDecodeError, for input that is
     not valid UTF-8); anything else is a crash.
-(b) replacing every `uses:` ref in a file the action-pins check passes with a
-    fixed 40-hex SHA never introduces a new action-pins violation: pinning a
-    passing file must keep it passing.
+(b) replacing every `uses:` ref with a fixed 40-hex SHA leaves no action-pins
+    violation, so pinning never creates one. A mutant runs next to a copy of
+    its corpus `actions.lock`, so the unmodified workflows pass with their tag
+    refs (`@v7.0.1`) and the rewrite swaps real mutable refs for SHAs. The
+    pinned text is then checked in a directory with no lockfile, so a lock
+    entry cannot mask a checker that rejects a valid pin. Only an unpinned
+    `docker://` image is exempt: the rewrite does not touch it.
+
+Mutants are bytes. Besides character edits they carry NUL bytes, lone CR and
+CRLF, and invalid UTF-8, which the file readers meet as UnicodeDecodeError.
 
 Standard library only, like the checks themselves, so it runs on a bare runner.
 
 Usage:
     python3 scripts/fuzz-workflow-checkers.py --iterations 2000 --seed 1
 
-On failure it prints the seed, the iteration, the oracle that failed and the
+On success it reports how often oracle (b) ran and how many of those runs
+rewrote a mutable ref, so a run that never reaches a real ref is visible. On
+failure it prints the seed, the iteration, the oracle that failed and the
 failing input, and exits 1. Exit 2 is a usage error (no corpus found).
 """
 from __future__ import annotations
@@ -47,13 +56,19 @@ DOCUMENTED_EXCEPTIONS = (UnicodeDecodeError,)
 
 # A fixed 40-hex SHA used to pin every `uses:` ref for oracle (b).
 PIN_SHA = "0" * 40
-# A ref is the text after `@` up to whitespace, a quote or a comment marker.
-USES_REF_RE = re.compile(r"@([^@\s#'\"`]+)")
+# A `uses:` line as the action-pins checker reads it, split into key and value.
+USES_LINE_RE = re.compile(r"^(?P<head>\s*(?:-\s+)?uses:\s*)(?P<value>.+?)\s*$")
+SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+LOCKFILE_NAME = "actions.lock"
 
 # Characters worth inserting: YAML structure, quotes, comments and plain text.
 MUTATION_ALPHABET = list("#:[]{}|>-@'\"!*&?,.= \t\nabcdefghijklmnopqrstuvwxyz0123456789")
 # Byte-level oddities, as text: NUL, lone carriage returns and CRLF splits.
 BYTE_INJECTIONS = ["\x00", "\r", "\r\n"]
+# Byte sequences that are not valid UTF-8: a stray continuation byte, a lead
+# byte with no continuation, a truncated multi-byte sequence, an encoded
+# surrogate and an overlong NUL.
+INVALID_UTF8 = [b"\xff", b"\x80", b"\xc3(", b"\xe2\x82", b"\xed\xa0\x80", b"\xc0\x80"]
 
 
 def _load_module(name, filename):
@@ -70,14 +85,21 @@ installs_mod = _load_module("fuzz_installs", "check-job-installs.py")
 
 
 def load_corpus(directories=CORPUS_DIRS):
-    """Return [(name, text), ...] for every workflow file in `directories`."""
+    """Return [(name, filename, data, lock), ...] for every workflow file.
+
+    `name` is the repo-relative path, `filename` the bare file name that the
+    lockfile keys on, `data` the file as bytes and `lock` the bytes of the
+    `actions.lock` beside it (None when the directory has none).
+    """
     corpus = []
     for directory in directories:
         if not directory.is_dir():
             continue
+        lockfile = directory / LOCKFILE_NAME
+        lock = lockfile.read_bytes() if lockfile.is_file() else None
         paths = sorted(directory.glob("*.yml")) + sorted(directory.glob("*.yaml"))
         for path in paths:
-            corpus.append((str(path.relative_to(ROOT)), path.read_text(encoding="utf-8")))
+            corpus.append((str(path.relative_to(ROOT)), path.name, path.read_bytes(), lock))
     return corpus
 
 
@@ -90,7 +112,7 @@ def mutate(rng, text):
         if not chars:
             chars = [rng.choice(MUTATION_ALPHABET)]
             continue
-        operation = rng.randrange(6)
+        operation = rng.randrange(7)
         if operation == 0:  # Insert a character.
             chars.insert(rng.randrange(len(chars) + 1), rng.choice(MUTATION_ALPHABET))
         elif operation == 1:  # Delete a character.
@@ -105,6 +127,14 @@ def mutate(rng, text):
             index = rng.randrange(len(lines))
             lines.insert(index, lines[index])
             chars = list("\n".join(lines))
+        elif operation == 5:  # Cut the rest of a line after an `@` (an empty ref).
+            positions = [i for i, char in enumerate(chars) if char == "@"]
+            if positions:
+                start = rng.choice(positions) + 1
+                end = start
+                while end < len(chars) and chars[end] != "\n":
+                    end += 1
+                del chars[start:end]
         else:  # Odd indentation: spaces, a tab, or a dedent.
             lines = "".join(chars).split("\n")
             index = rng.randrange(len(lines))
@@ -119,19 +149,47 @@ def mutate(rng, text):
     return "".join(chars)
 
 
-def _pin_uses_refs(text):
-    """Return `text` with every `uses:` ref replaced by PIN_SHA.
+def mutate_bytes(rng, data):
+    """Return a mutant of `data`: text edits, then sometimes invalid UTF-8."""
+    mutant = mutate(rng, data.decode("utf-8")).encode("utf-8")
+    if rng.random() < 0.15:
+        position = rng.randrange(len(mutant) + 1)
+        mutant = mutant[:position] + rng.choice(INVALID_UTF8) + mutant[position:]
+    return mutant
 
-    Comment lines and docker:// references are left alone: the former are not
-    refs, and the latter pin with a sha256 digest, not a commit SHA.
+
+def _pin_uses_refs(text):
+    """Return (`text` with every `uses:` ref replaced by PIN_SHA, rewrite count).
+
+    The count is the number of refs that were not a SHA already. Comment lines
+    and values without `@` (relative paths) are left alone, and so is a
+    `docker://` image, which pins with a sha256 digest and not a commit SHA.
     """
     pinned = []
+    rewritten = 0
     for line in text.splitlines():
-        if "uses:" not in line or line.lstrip().startswith("#") or "docker://" in line:
+        match = None if line.lstrip().startswith("#") else USES_LINE_RE.match(line)
+        if match is None:
             pinned.append(line)
-        else:
-            pinned.append(USES_REF_RE.sub(f"@{PIN_SHA}", line))
-    return "\n".join(pinned)
+            continue
+        value = match.group("value")
+        if value.lstrip().startswith("#"):
+            pinned.append(line)
+            continue
+        hash_index = value.find(" #")
+        if hash_index != -1:
+            value = value[:hash_index]
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1]
+        if value.strip().startswith("docker://") or "@" not in value:
+            pinned.append(line)
+            continue
+        name, _, ref = value.partition("@")
+        if not SHA_RE.match(ref):
+            rewritten += 1
+        pinned.append(match.group("head") + name + "@" + PIN_SHA)
+    return "\n".join(pinned), rewritten
 
 
 def _attempt(func):
@@ -154,19 +212,48 @@ def _format_error(error):
     ).strip()
 
 
-def check_mutant(tmp_path, text):
-    """Run both oracles on one mutant; return [(oracle, detail), ...] failures."""
+def _is_unpinned_docker(violation):
+    return violation.startswith("uses reference `docker://")
+
+
+def check_mutant(sandbox, filename, lock, data, stats=None):
+    """Run both oracles on one mutant; return [(oracle, detail), ...] failures.
+
+    `sandbox` is a scratch directory. The mutant is written as `filename` next
+    to a copy of `lock` (the corpus `actions.lock`, or None), so lockfile
+    entries apply as they do in the repository. `stats`, when given, counts
+    the oracle (b) runs ("property_checks") and those that rewrote a mutable
+    ref ("property_mutable_refs").
+    """
     failures = []
-    tmp_path.write_text(text, encoding="utf-8")
+    locked_dir = sandbox / "locked"
+    bare_dir = sandbox / "bare"
+    locked_dir.mkdir(exist_ok=True)
+    bare_dir.mkdir(exist_ok=True)
+    lock_path = locked_dir / LOCKFILE_NAME
+    if lock is None:
+        lock_path.unlink(missing_ok=True)
+    else:
+        lock_path.write_bytes(lock)
+    path = locked_dir / filename
+    path.write_bytes(data)
     calls = [
-        ("check-workflow-permissions.check_file", lambda: permissions_mod.check_file(tmp_path)),
-        ("check-workflow-action-pins.check_file", lambda: pins_mod.check_file(tmp_path)),
-        ("find_pr_path_filters", lambda: filters_mod.find_pr_path_filters(text)),
-        ("find_unreadable_triggers", lambda: filters_mod.find_unreadable_triggers(text)),
-        ("scan_workflow_text", lambda: installs_mod.scan_workflow_text(text, "<fuzz-input>")),
+        ("check-workflow-permissions.check_file", lambda: permissions_mod.check_file(path)),
+        ("check-workflow-action-pins.check_file", lambda: pins_mod.check_file(path)),
+        (
+            "find_pr_path_filters",
+            lambda: filters_mod.find_pr_path_filters(data.decode("utf-8")),
+        ),
+        (
+            "find_unreadable_triggers",
+            lambda: filters_mod.find_unreadable_triggers(data.decode("utf-8")),
+        ),
+        (
+            "scan_workflow_text",
+            lambda: installs_mod.scan_workflow_text(data.decode("utf-8"), "<fuzz-input>"),
+        ),
     ]
-    pins_violations = None
-    pins_ran = False
+    readable = False
     for name, func in calls:
         result, error = _attempt(func)
         if error is not None:
@@ -174,32 +261,42 @@ def check_mutant(tmp_path, text):
         elif name == "check-workflow-action-pins.check_file" and result is not None:
             # A None result means a documented exception: the input is
             # unreadable, so the SHA-pinning property does not apply to it.
-            pins_violations, pins_ran = result, True
-    if pins_ran and not pins_violations:
-        tmp_path.write_text(_pin_uses_refs(text), encoding="utf-8")
-        result, error = _attempt(lambda: pins_mod.check_file(tmp_path))
+            readable = True
+    if readable:
+        # Oracle (b) runs on every readable mutant, passing or not: whatever
+        # mutable refs the mutant holds, pinning them must leave no violation.
+        pinned_text, rewritten = _pin_uses_refs(data.decode("utf-8"))
+        bare_path = bare_dir / filename
+        bare_path.write_text(pinned_text, encoding="utf-8", newline="\n")
+        result, error = _attempt(lambda: pins_mod.check_file(bare_path))
+        if stats is not None:
+            stats["property_checks"] = stats.get("property_checks", 0) + 1
+            if rewritten:
+                stats["property_mutable_refs"] = stats.get("property_mutable_refs", 0) + 1
         if error is not None:
             failures.append(("action-pins-sha-property", _format_error(error)))
-        elif result:
-            failures.append(
-                (
-                    "action-pins-sha-property",
-                    "pinning every uses: ref to a 40-hex SHA added violations: "
-                    + "; ".join(result),
+        else:
+            remaining = [v for v in result or [] if not _is_unpinned_docker(v)]
+            if remaining:
+                failures.append(
+                    (
+                        "action-pins-sha-property",
+                        "pinning every uses: ref to a 40-hex SHA left violations: "
+                        + "; ".join(remaining),
+                    )
                 )
-            )
     return failures
 
 
-def run_fuzz(corpus, iterations, seed):
+def run_fuzz(corpus, iterations, seed, stats=None):
     """Fuzz `corpus`; return (iteration, name, mutant, failures) or None."""
     rng = random.Random(seed)
     with tempfile.TemporaryDirectory(prefix="fuzz-workflow-checkers-") as directory:
-        tmp_path = Path(directory) / "mutant.yml"
+        sandbox = Path(directory)
         for iteration in range(iterations):
-            name, base = rng.choice(corpus)
-            mutant = mutate(rng, base)
-            failures = check_mutant(tmp_path, mutant)
+            name, filename, base, lock = rng.choice(corpus)
+            mutant = mutate_bytes(rng, base)
+            failures = check_mutant(sandbox, filename, lock, mutant, stats)
             if failures:
                 return iteration, name, mutant, failures
     return None
@@ -223,20 +320,25 @@ def main(argv=None):
     if not corpus:
         print("error: no workflow files found in the corpus directories", file=sys.stderr)
         return 2
-    outcome = run_fuzz(corpus, args.iterations, args.seed)
+    stats = {}
+    outcome = run_fuzz(corpus, args.iterations, args.seed, stats)
     if outcome is None:
         print(
             f"fuzz-workflow-checkers: {args.iterations} iterations over "
-            f"{len(corpus)} workflows (seed={args.seed}): no failures"
+            f"{len(corpus)} workflows (seed={args.seed}): no failures; "
+            f"SHA-pinning property ran {stats.get('property_checks', 0)} times, "
+            f"{stats.get('property_mutable_refs', 0)} on a mutable ref"
         )
         return 0
     iteration, name, mutant, failures = outcome
     print(f"fuzz-workflow-checkers FAIL: seed={args.seed} iteration={iteration} base={name}")
     for oracle, detail in failures:
         print(f"  oracle {oracle}: {detail}")
-    print("--- failing input start ---")
-    print(mutant)
-    print("--- failing input end ---")
+    print("--- failing input (text, undecodable bytes escaped) ---")
+    print(mutant.decode("utf-8", errors="backslashreplace"))
+    print("--- failing input (exact bytes) ---")
+    print(repr(mutant))
+    print("--- end of failing input ---")
     return 1
 
 
