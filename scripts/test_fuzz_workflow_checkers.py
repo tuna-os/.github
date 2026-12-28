@@ -8,7 +8,9 @@ misbehave. The full baseline is:
 
     python3 scripts/fuzz-workflow-checkers.py --iterations 2000 --seed 1
 """
+import contextlib
 import importlib.util
+import io
 import random
 import subprocess
 import sys
@@ -130,6 +132,133 @@ class TestOracleCanFail(unittest.TestCase):
         with mock.patch.object(fuzz.filters_mod, "find_pr_path_filters", side_effect=ValueError):
             failures = _check(b"on:\n  push:\n")
         self.assertEqual([name for name, _ in failures], ["find_pr_path_filters"])
+
+
+def _run_main(*argv):
+    """Call `fuzz.main(argv)`; return (exit code, stdout, stderr)."""
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = fuzz.main(list(argv))
+    return code, out.getvalue(), err.getvalue()
+
+
+class TestCliFailurePath(unittest.TestCase):
+    """`main` must exit 1 and name the seed and the input when a reader fails."""
+
+    def test_reader_crash_exits_1_and_reports_seed_oracle_and_input(self):
+        seed = 5
+        rng = random.Random(seed)
+        _, _, base = rng.choice(CORPUS)
+        first_mutant = fuzz.mutate_bytes(rng, base)
+        with mock.patch.object(fuzz.filters_mod, "find_pr_path_filters", side_effect=ValueError):
+            code, out, _ = _run_main("--iterations", "3", "--seed", str(seed))
+        self.assertEqual(code, 1, msg=out)
+        self.assertIn(f"seed={seed}", out)
+        self.assertIn("iteration=0", out)
+        self.assertIn("oracle find_pr_path_filters", out)
+        self.assertIn("ValueError", out)
+        self.assertIn("failing input", out)
+        self.assertIn(repr(first_mutant), out)
+        self.assertIn(first_mutant.decode("utf-8", errors="backslashreplace"), out)
+        self.assertNotIn("no failures", out)
+
+    def test_pin_property_failure_exits_1_and_names_the_oracle(self):
+        real = fuzz.pins_mod.check_file
+
+        def rejects_pins(path, self_repo=None):
+            if fuzz.PIN_SHA in path.read_text(encoding="utf-8"):
+                return ["valid pin rejected"]
+            return real(path, self_repo)
+
+        with mock.patch.object(fuzz.pins_mod, "check_file", rejects_pins):
+            code, out, _ = _run_main("--iterations", "20", "--seed", "9")
+        self.assertEqual(code, 1, msg=out)
+        self.assertIn("seed=9", out)
+        self.assertIn("oracle action-pins-sha-property", out)
+        self.assertIn("valid pin rejected", out)
+        self.assertIn("failing input", out)
+
+    def test_report_names_the_iteration_of_a_later_failure(self):
+        # Fail from the third mutant on: the report must name that iteration
+        # and its input, not the first one.
+        real = fuzz.filters_mod.find_pr_path_filters
+        seen = []
+
+        def fails_on_third(text):
+            seen.append(text)
+            if len(seen) == 3:
+                raise ValueError("third")
+            return real(text)
+
+        with mock.patch.object(fuzz.filters_mod, "find_pr_path_filters", fails_on_third):
+            code, out, _ = _run_main("--iterations", "10", "--seed", "4")
+        self.assertEqual(code, 1, msg=out)
+        self.assertIn("seed=4", out)
+        self.assertIn("iteration=2", out)
+        self.assertIn(repr(seen[2].encode("utf-8")), out)
+
+    def test_cli_failure_in_a_subprocess_prints_the_failing_input(self):
+        # The exit code and report must also survive a real process boundary.
+        stub = (
+            "import importlib.util, sys\n"
+            f"spec = importlib.util.spec_from_file_location('f', {str(FUZZ_SCRIPT)!r})\n"
+            "f = importlib.util.module_from_spec(spec); spec.loader.exec_module(f)\n"
+            "def boom(text): raise ValueError('stub')\n"
+            "f.filters_mod.find_pr_path_filters = boom\n"
+            "sys.exit(f.main(['--iterations', '2', '--seed', '3']))\n"
+        )
+        proc = subprocess.run(
+            [sys.executable, "-c", stub], capture_output=True, text=True, timeout=600
+        )
+        self.assertEqual(proc.returncode, 1, msg=proc.stdout + proc.stderr)
+        self.assertIn("seed=3", proc.stdout)
+        self.assertIn("failing input", proc.stdout)
+
+
+class TestCliUsageErrors(unittest.TestCase):
+    def test_zero_iterations_exits_2(self):
+        code, out, err = _run_main("--iterations", "0")
+        self.assertEqual(code, 2)
+        self.assertIn("--iterations", err)
+        self.assertEqual(out, "")
+
+    def test_negative_iterations_exits_2(self):
+        code, _, err = _run_main("--iterations", "-5")
+        self.assertEqual(code, 2)
+        self.assertIn("--iterations", err)
+
+    def test_empty_corpus_exits_2(self):
+        with mock.patch.object(fuzz, "load_corpus", return_value=[]):
+            code, out, err = _run_main("--iterations", "5")
+        self.assertEqual(code, 2)
+        self.assertIn("no workflow files", err)
+        self.assertEqual(out, "")
+
+    def test_non_integer_option_exits_2(self):
+        for argv in (["--iterations", "many"], ["--seed", "x"]):
+            with self.subTest(argv=argv):
+                with contextlib.redirect_stderr(io.StringIO()):
+                    with self.assertRaises(SystemExit) as raised:
+                        fuzz.main(argv)
+                self.assertEqual(raised.exception.code, 2)
+
+    def test_usage_error_exits_2_in_a_subprocess(self):
+        proc = subprocess.run(
+            [sys.executable, str(FUZZ_SCRIPT), "--iterations", "0"],
+            capture_output=True,
+            text=True,
+            timeout=600,
+        )
+        self.assertEqual(proc.returncode, 2, msg=proc.stdout + proc.stderr)
+
+
+class TestSeedIsReproducible(unittest.TestCase):
+    def test_same_seed_gives_the_same_report(self):
+        with mock.patch.object(fuzz.filters_mod, "find_pr_path_filters", side_effect=ValueError):
+            first = _run_main("--iterations", "5", "--seed", "8")
+            second = _run_main("--iterations", "5", "--seed", "8")
+        self.assertEqual(first[0], 1)
+        self.assertEqual(first[:2], second[:2])
 
 
 class TestByteMutations(unittest.TestCase):
