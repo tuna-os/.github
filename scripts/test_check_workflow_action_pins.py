@@ -128,6 +128,20 @@ class TestCheckUsesValue(unittest.TestCase):
                 self.assertIn("cannot follow", violation)
                 self.assertIn("uses: owner/repo@<sha>", violation)
 
+    def test_alias_or_anchor_value_is_violation(self):
+        for value in ("*a", "&a actions/checkout@main", f"&a actions/checkout@{SHA}"):
+            with self.subTest(value=value):
+                violation = check.check_uses_value(value)
+                self.assertIn("cannot follow", violation)
+                self.assertIn("uses: owner/repo@<sha>", violation)
+
+    def test_unclosed_quoted_value_is_violation(self):
+        for value in ('"actions/checkout', "'actions/checkout", '"', "'"):
+            with self.subTest(value=value):
+                violation = check.check_uses_value(value)
+                self.assertIn("cannot follow", violation)
+                self.assertIn("uses: owner/repo@<sha>", violation)
+
 
 class TestCheckLine(unittest.TestCase):
     def test_list_item_uses(self):
@@ -192,6 +206,68 @@ class TestCheckLine(unittest.TestCase):
         violation = check.check_line("      - uses: !!str actions/checkout@main")
         self.assertIn("cannot follow", violation)
         self.assertIn("uses: owner/repo@<sha>", violation)
+
+    def test_space_before_colon_is_still_checked(self):
+        self.assertIn("@main", check.check_line("      - uses : actions/checkout@main"))
+        self.assertIn("@main", check.check_line("        uses  :  actions/checkout@main"))
+        self.assertIsNone(check.check_line(f"      - uses : actions/checkout@{SHA}"))
+
+    def test_space_before_colon_empty_or_block_value_is_violation(self):
+        for line in ("      - uses :", "      - uses : # next line", "      - uses : >-"):
+            with self.subTest(line=line):
+                self.assertIn("cannot follow", check.check_line(line))
+
+    def test_nested_flow_mapping_uses_is_violation(self):
+        for line in (
+            "      - [ { uses: actions/checkout@main } ]",
+            "    steps: [{uses: actions/checkout@main}]",
+            f"    steps: [{{ uses: actions/checkout@{SHA} }}]",
+            '    steps: [ { "uses" : actions/checkout@main } ]',
+            "    - name: x, uses: actions/checkout@main",
+        ):
+            with self.subTest(line=line):
+                violation = check.check_line(line)
+                self.assertIn("cannot follow", violation)
+                self.assertIn("uses: owner/repo@<sha>", violation)
+
+    def test_flow_mapping_continuation_line_is_violation(self):
+        for line in (
+            "      run: y, uses: actions/checkout@main }",
+            f"      run: y, uses: actions/checkout@{SHA} }}",
+            "      run: y,uses: actions/checkout@main",
+        ):
+            with self.subTest(line=line):
+                violation = check.check_line(line)
+                self.assertIn("cannot follow", violation)
+                self.assertIn("uses: owner/repo@<sha>", violation)
+
+    def test_alias_uses_is_violation(self):
+        for line in (
+            "      - uses: *a",
+            "      - uses : *a",
+            "      - uses: &a actions/checkout@main",
+        ):
+            with self.subTest(line=line):
+                self.assertIn("cannot follow", check.check_line(line))
+
+    def test_multiline_quoted_uses_is_violation(self):
+        for line in ('      - uses: "actions/checkout', "      - uses: 'actions/checkout"):
+            with self.subTest(line=line):
+                self.assertIn("cannot follow", check.check_line(line))
+
+    def test_closed_quoted_uses_still_accepted(self):
+        for quote in ('"', "'"):
+            line = f"      - uses: {quote}actions/checkout@{SHA}{quote}"
+            self.assertIsNone(check.check_line(line))
+
+    def test_string_mentioning_uses_is_ignored(self):
+        for line in (
+            '      - run: echo "uses: foo/bar@main"',
+            "      - name: reusable, see uses docs",
+            "        run: echo uses",
+        ):
+            with self.subTest(line=line):
+                self.assertIsNone(check.check_line(line))
 
 
 class TestCheckFile(unittest.TestCase):

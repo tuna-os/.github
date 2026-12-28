@@ -26,8 +26,9 @@ current and trustworthy; this script only checks coverage.
 It is intentionally dependency-free: it scans plain text for `uses:` lines so it
 runs on the ubuntu runner without a `pip install`. It does not parse YAML, so it
 ignores any `uses:` that lives inside a comment or a string value. Spellings it
-cannot follow -- an empty value, a block scalar, a YAML tag, a quoted key, or a
-flow mapping -- are violations, so a mutable ref cannot pass by hiding in
+cannot follow -- an empty value, a block scalar, a YAML tag, an alias or anchor,
+a quoted scalar that runs onto the next line, a quoted key, or a flow mapping
+-- are violations, so a mutable ref cannot pass by hiding in
 unseen syntax.
 
 Usage:
@@ -44,15 +45,16 @@ import sys
 from pathlib import Path
 
 # A `uses:` key, optionally as a list item (`- uses:`), capturing the value.
-USES_RE = re.compile(r"^\s*(?:-\s+)?uses:\s*(?P<value>.+?)\s*$")
+# YAML allows whitespace before the colon (`uses : ref`).
+USES_RE = re.compile(r"^\s*(?:-\s+)?uses\s*:\s*(?P<value>.+?)\s*$")
 # A `uses:` key with no value on its line (the reference is on a later line).
-USES_EMPTY_RE = re.compile(r"^\s*(?:-\s+)?uses:\s*(?:#.*)?$")
+USES_EMPTY_RE = re.compile(r"^\s*(?:-\s+)?uses\s*:\s*(?:#.*)?$")
 # A quoted `uses` key, e.g. `"uses": ...` or `'uses': ...`.
 USES_QUOTED_KEY_RE = re.compile(r"""^\s*(?:-\s+)?['"]uses['"]\s*:""")
 # A flow mapping holding a `uses` key in key position (after `{` or `,`),
-# e.g. `- { uses: ... }`. Key position keeps a string value that merely
-# mentions `uses:` from flagging the line.
-USES_FLOW_RE = re.compile(r"^\s*(?:-\s+)?\{")
+# e.g. `- { uses: ... }`, `steps: [{uses: ...}]`, or the `, uses: ...` part of a
+# flow mapping that continues over several lines. Key position keeps a string
+# value that merely mentions `uses:` from flagging the line.
 USES_FLOW_KEY_RE = re.compile(r"""[{,]\s*['"]?uses['"]?\s*:""")
 # An immutable ref is a full 40-character lowercase hex commit SHA.
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
@@ -167,7 +169,8 @@ def check_uses_value(value, self_repo=None, locked=frozenset()):
     entry pins; a tag or branch reference listed there is compliant.
 
     A value the line reader cannot follow -- empty, a block scalar (`|`, `>`
-    with `-`/`+` modifiers), or a YAML tag (`!...`) -- is a violation: the
+    with `-`/`+` modifiers), a YAML tag (`!...`), an alias or anchor (`*a`,
+    `&a`), or a quoted scalar with no closing quote -- is a violation: the
     reference may sit on an unseen line.
     """
     value = _strip_inline_comment(value).strip()
@@ -177,7 +180,13 @@ def check_uses_value(value, self_repo=None, locked=frozenset()):
         return _unreadable_uses(f"uses value `{value}` carries a YAML tag")
     if value[0] in ">|":
         return _unreadable_uses(f"uses value `{value}` is a block scalar")
-    if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+    if value[0] in "*&":
+        return _unreadable_uses(f"uses value `{value}` is a YAML alias or anchor")
+    if value[0] in "\"'":
+        if len(value) < 2 or value[-1] != value[0]:
+            return _unreadable_uses(
+                f"uses value `{value}` is a quoted scalar that continues on the next line"
+            )
         value = value[1:-1]
     if value.strip().startswith("docker://"):
         if DOCKER_DIGEST_RE.search(value.strip()):
@@ -206,6 +215,8 @@ def check_line(line, self_repo=None, locked=frozenset()):
     # Skip comment lines outright; a `uses:` inside a comment is not a real ref.
     if line.lstrip().startswith("#"):
         return None
+    if USES_FLOW_KEY_RE.search(line):
+        return _unreadable_uses("`uses` key inside a flow mapping")
     match = USES_RE.match(line)
     if match is not None:
         return check_uses_value(match.group("value"), self_repo, locked)
@@ -213,8 +224,6 @@ def check_line(line, self_repo=None, locked=frozenset()):
         return _unreadable_uses("`uses:` has no value on its line")
     if USES_QUOTED_KEY_RE.match(line):
         return _unreadable_uses("quoted `uses` key")
-    if USES_FLOW_RE.match(line) and USES_FLOW_KEY_RE.search(line):
-        return _unreadable_uses("`uses` key inside a flow mapping")
     return None
 
 

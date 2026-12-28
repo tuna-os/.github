@@ -155,6 +155,7 @@ Special rules:
 - **Local actions:** Relative path references (e.g. `uses: ./.github/actions/foo`) are exempt because they are already bound to the repository commit being checked out.
 - **Self-repository references:** References into the repository being checked (passed via `--self-repo owner/repo`) are exempt from SHA pinning because they resolve to the same repository tree.
 - **Lockfile:** If the directory holds an `actions.lock` written by [`gh actions-lock`](https://docs.github.com/en/actions/how-tos/secure-your-work/lock-workflow-dependencies), a tag or branch reference passes when the lockfile lists it for that workflow. The lockfile pins it to a commit SHA. Reusable workflow calls (`owner/repo/.github/workflows/x.yml@ref`) have no lockfile entry and still need a SHA. Run `gh actions-lock --verify` in CI to check that the lockfile is current; this script checks only coverage.
+- **Unreadable spellings fail closed:** The script reads one line at a time. A `uses` key it cannot follow is a violation, not a skip: an empty value (reference on the next line), a block scalar (`|`, `>`), a YAML tag (`!!str`), an alias or anchor (`*a`, `&a`), a quoted value with no closing quote on the line, a quoted key (`"uses":`), and a `uses` key inside a flow mapping (`{ uses: ... }`, `[{uses: ...}]`, or `, uses: ...` on a continuation line). Write the reference as `uses: owner/repo@<sha>` on one line.
 
 #### CLI Usage & Examples
 ```bash
