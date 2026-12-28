@@ -25,11 +25,13 @@ current and trustworthy; this script only checks coverage.
 
 It is intentionally dependency-free: it scans plain text for `uses:` lines so it
 runs on the ubuntu runner without a `pip install`. It does not parse YAML, so it
-ignores any `uses:` that lives inside a comment or a string value. Spellings it
-cannot follow -- an empty value, a block scalar, a YAML tag, an alias or anchor,
-a quoted scalar that runs onto the next line, a quoted key, or a flow mapping
--- are violations, so a mutable ref cannot pass by hiding in
-unseen syntax.
+ignores any `uses:` that lives inside a comment, a string value or a block scalar
+(`run: |`). It keeps just enough state across lines to know when it is inside a
+block scalar or a flow collection (`{ ... }`, `[ ... ]`). Spellings it cannot
+follow -- an empty value, a block scalar, a YAML tag, an alias or anchor, a quoted
+scalar that runs onto the next line, a quoted or escaped key, a key with an anchor
+or tag, an explicit `?` key, or a `uses` key inside a flow collection -- are
+violations, so a mutable ref cannot pass by hiding in unseen syntax.
 
 Usage:
     python3 check-workflow-action-pins.py .github/workflows [--json] [--quiet]
@@ -44,18 +46,32 @@ import re
 import sys
 from pathlib import Path
 
-# A `uses:` key, optionally as a list item (`- uses:`), capturing the value.
-# YAML allows whitespace before the colon (`uses : ref`).
-USES_RE = re.compile(r"^\s*(?:-\s+)?uses\s*:\s*(?P<value>.+?)\s*$")
-# A `uses:` key with no value on its line (the reference is on a later line).
-USES_EMPTY_RE = re.compile(r"^\s*(?:-\s+)?uses\s*:\s*(?:#.*)?$")
-# A quoted `uses` key, e.g. `"uses": ...` or `'uses': ...`.
-USES_QUOTED_KEY_RE = re.compile(r"""^\s*(?:-\s+)?['"]uses['"]\s*:""")
-# A flow mapping holding a `uses` key in key position (after `{` or `,`),
-# e.g. `- { uses: ... }`, `steps: [{uses: ...}]`, or the `, uses: ...` part of a
-# flow mapping that continues over several lines. Key position keeps a string
-# value that merely mentions `uses:` from flagging the line.
-USES_FLOW_KEY_RE = re.compile(r"""[{,]\s*['"]?uses['"]?\s*:""")
+# What may precede a block-context key: list-item and explicit-key markers
+# (`- `, `? `), e.g. `- uses:` or `- ? uses`.
+BLOCK_LEAD_RE = re.compile(r"(?P<indent>\s*)(?P<marks>(?:[-?](?:\s+|$))*)")
+# Node properties (`&anchor`, `!tag`) that may precede a key or a collection.
+# In a flow collection they cannot hold `,[]{}`.
+PROPS_BLOCK_RE = re.compile(r"(?:[&!]\S*\s+)*")
+PROPS_FLOW_RE = re.compile(r"(?:[&!][^\s,\[\]{}]*\s+)*")
+# A bare or quoted key whose text is `uses`. Whitespace may precede the colon
+# (`uses : ref`); the colon may be absent only after an explicit `?`.
+BARE_USES_KEY_RE = re.compile(r"uses\s*(?P<colon>:|(?=#)|$)")
+DOUBLE_QUOTED_RE = re.compile(r'"(?P<body>(?:[^"\\]|\\.)*)"')
+SINGLE_QUOTED_RE = re.compile(r"'(?P<body>(?:[^']|'')*)'")
+ESCAPE_RE = re.compile(r"\\(?:x([0-9a-fA-F]{2})|u([0-9a-fA-F]{4})|U([0-9a-fA-F]{8}))")
+# A line whose value is a flow collection: `- {`, `steps: [`, `- ? {`, `k: &a {`.
+# `{` or `[` elsewhere on a line is plain text, e.g. `echo ${{ x }}`.
+FLOW_START_RE = re.compile(
+    r"""\s*(?:[-?]\s+)*"""
+    r"""(?:(?:"[^"]*"|'[^']*'|[^\s'"#:{\[&!][^#:]*?)\s*:\s+)?"""
+    r"""(?:[&!]\S*\s+)*(?=[{\[])"""
+)
+# A line that opens a block scalar: `run: |`, `- run: >-`, `- |`, `run: | # note`.
+BLOCK_SCALAR_START_RE = re.compile(
+    r"""(?P<lead>\s*(?:-\s+)*)"""
+    r"""(?P<key>(?:"[^"]*"|'[^']*'|[^\s'"#:{\[&!|>][^#:]*?)\s*:\s+)?"""
+    r"""(?:[&!]\S*\s+)*[|>][-+0-9]*\s*(?:#.*)?$"""
+)
 # An immutable ref is a full 40-character lowercase hex commit SHA.
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 # A Docker image reference is immutable only when pinned to a sha256 digest.
@@ -210,21 +226,147 @@ def check_uses_value(value, self_repo=None, locked=frozenset()):
     )
 
 
-def check_line(line, self_repo=None, locked=frozenset()):
-    """Return a violation string for one workflow line, or None."""
+class _LineState:
+    """What the line reader remembers between lines of one workflow file."""
+
+    def __init__(self):
+        # Nesting depth of the open flow collection, 0 outside one.
+        self.depth = 0
+        # The quote character of a quoted scalar left open inside a flow collection.
+        self.quote = ""
+        # True when the next token in a flow collection is a mapping key.
+        self.expect_key = False
+        # Indent of the key that opened the current block scalar, else None.
+        self.block_indent = None
+
+
+def _indent(line):
+    return len(line) - len(line.lstrip(" "))
+
+
+def _read_uses_key(text, flow=False, explicit=False):
+    """Read a key at the start of `text`; return its parts if it spells `uses`.
+
+    Returns `(has_properties, quoted, rest)`, where `rest` is the text after the
+    colon, or None when the key is not `uses`. A quoted key counts after its
+    escapes (`\\u0065`) are decoded.
+    """
+    props = (PROPS_FLOW_RE if flow else PROPS_BLOCK_RE).match(text)
+    has_properties = bool(props.group())
+    text = text[props.end():]
+    if text[:1] in ("'", '"'):
+        quoted = DOUBLE_QUOTED_RE.match(text) if text[0] == '"' else SINGLE_QUOTED_RE.match(text)
+        if quoted is None:
+            return None
+        body = quoted.group("body")
+        if text[0] == '"':
+            body = ESCAPE_RE.sub(lambda m: chr(int("".join(m.groups("")), 16)), body)
+        if body != "uses":
+            return None
+        after = text[quoted.end():].lstrip()
+        if not after.startswith(":") and not explicit:
+            return None
+        return has_properties, True, after[1:]
+    bare = BARE_USES_KEY_RE.match(text)
+    if bare is None or (not bare.group("colon") and not explicit):
+        return None
+    return has_properties, False, text[bare.end():]
+
+
+def _scan_flow(text, state):
+    """Walk `text` inside an open flow collection; return a violation or None.
+
+    The collection may have opened on an earlier line. A `uses` key in key
+    position (after `{`, `[` or `,`) is a violation; text inside quotes and
+    comments is skipped. State is updated, so the scan resumes on the next line.
+    The scan runs on to the end of the collection after a violation, so that the
+    lines after it are not read as if they were still inside it.
+    """
+    violation = None
+    i = 0
+    while i < len(text) and state.depth > 0:
+        char = text[i]
+        if state.quote:
+            if char == "\\" and state.quote == '"':
+                i += 1
+            elif char == state.quote:
+                if state.quote == "'" and text[i + 1:i + 2] == "'":
+                    i += 1
+                else:
+                    state.quote = ""
+        elif char == "#" and (i == 0 or text[i - 1].isspace()):
+            break
+        elif not char.isspace():
+            if state.expect_key and _read_uses_key(text[i:], flow=True) is not None:
+                violation = _unreadable_uses("`uses` key inside a flow mapping")
+            state.expect_key = char in "{[,"
+            if char in "{[":
+                state.depth += 1
+            elif char in "}]":
+                state.depth -= 1
+            elif char in "\"'":
+                state.quote = char
+        i += 1
+    return violation
+
+
+def _check_block_line(line, self_repo, locked, state):
+    """Check one line that is not inside a flow collection or block scalar."""
+    lead = BLOCK_LEAD_RE.match(line)
+    key = _read_uses_key(line[lead.end():], explicit="?" in lead.group("marks"))
+    if key is not None:
+        has_properties, quoted, value = key
+        if "?" in lead.group("marks"):
+            return _unreadable_uses("`uses` is written as an explicit `?` key")
+        if quoted:
+            return _unreadable_uses("quoted or escaped `uses` key")
+        if has_properties:
+            return _unreadable_uses("`uses` key carries a YAML anchor or tag")
+        return check_uses_value(value, self_repo, locked)
+    flow = FLOW_START_RE.match(line)
+    if flow is not None:
+        state.depth = 1
+        state.expect_key = True
+        return _scan_flow(line[flow.end() + 1:], state)
+    return None
+
+
+def check_line(line, self_repo=None, locked=frozenset(), state=None):
+    """Return a violation string for one workflow line, or None.
+
+    Pass the same `state` for each line of a file so that a flow collection or
+    block scalar that spans lines is followed. Without it, the line is read as
+    if it began outside both.
+    """
+    if state is None:
+        state = _LineState()
+    if state.block_indent is not None:
+        # Block scalar content is a string, whatever it looks like.
+        if not line.strip() or _indent(line) > state.block_indent:
+            return None
+        state.block_indent = None
+    if state.depth > 0:
+        return _scan_flow(line, state)
     # Skip comment lines outright; a `uses:` inside a comment is not a real ref.
     if line.lstrip().startswith("#"):
         return None
-    if USES_FLOW_KEY_RE.search(line):
-        return _unreadable_uses("`uses` key inside a flow mapping")
-    match = USES_RE.match(line)
-    if match is not None:
-        return check_uses_value(match.group("value"), self_repo, locked)
-    if USES_EMPTY_RE.match(line):
-        return _unreadable_uses("`uses:` has no value on its line")
-    if USES_QUOTED_KEY_RE.match(line):
-        return _unreadable_uses("quoted `uses` key")
-    return None
+    violation = _check_block_line(line, self_repo, locked, state)
+    scalar = BLOCK_SCALAR_START_RE.fullmatch(line) if state.depth == 0 else None
+    if scalar is not None:
+        lead = scalar.group("lead")
+        state.block_indent = len(lead) if scalar.group("key") else len(lead.rstrip()) - 1
+    return violation
+
+
+def check_lines(lines, self_repo=None, locked=frozenset()):
+    """Return the violation strings for the lines of one workflow file."""
+    state = _LineState()
+    violations = []
+    for line in lines:
+        violation = check_line(line, self_repo, locked, state)
+        if violation is not None:
+            violations.append(violation)
+    return violations
 
 
 def check_file(path, self_repo=None):
@@ -234,12 +376,8 @@ def check_file(path, self_repo=None):
     are accepted.
     """
     locked = load_lockfile(path.parent).get(path.name, frozenset())
-    violations = []
-    for line in path.read_text(encoding="utf-8").splitlines():
-        violation = check_line(line, self_repo, locked)
-        if violation is not None:
-            violations.append(violation)
-    return violations
+    lines = path.read_text(encoding="utf-8").splitlines()
+    return check_lines(lines, self_repo, locked)
 
 
 def find_workflow_files(directory):
