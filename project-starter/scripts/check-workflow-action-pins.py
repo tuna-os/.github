@@ -30,7 +30,8 @@ ignores any `uses:` that lives inside a comment, a string value or a block scala
 block scalar or a flow collection (`{ ... }`, `[ ... ]`). Spellings it cannot
 follow -- an empty value, a block scalar, a YAML tag, an alias or anchor, a quoted
 scalar that runs onto the next line, an escape sequence in a double-quoted value, a
-quoted or escaped key, a key with an anchor or tag, an explicit `?` key (also inside a
+quoted or escaped key, a quoted key that does not end on its line or holds an
+out-of-range escape, a key with an anchor or tag, an explicit `?` key (also inside a
 flow collection), or a `uses` key inside a flow collection -- are
 violations, so a mutable ref cannot pass by hiding in unseen syntax.
 
@@ -47,9 +48,10 @@ import re
 import sys
 from pathlib import Path
 
-# What may precede a block-context key: list-item and explicit-key markers
-# (`- `, `? `), e.g. `- uses:` or `- ? uses`.
-BLOCK_LEAD_RE = re.compile(r"(?P<indent>\s*)(?P<marks>(?:[-?](?:\s+|$))*)")
+# What may precede a block-context key: list-item, explicit-key and
+# explicit-value markers (`- `, `? `, `: `), e.g. `- uses:`, `- ? uses` or
+# `: uses:`.
+BLOCK_LEAD_RE = re.compile(r"(?P<indent>\s*)(?P<marks>(?:[-?:](?:\s+|$))*)")
 # Node properties (`&anchor`, `!tag`) that may precede a key or a collection.
 # In a flow collection they cannot hold `,[]{}`.
 PROPS_BLOCK_RE = re.compile(r"(?:[&!]\S*\s+)*")
@@ -60,10 +62,13 @@ BARE_USES_KEY_RE = re.compile(r"uses\s*(?P<colon>:|(?=#)|$)")
 DOUBLE_QUOTED_RE = re.compile(r'"(?P<body>(?:[^"\\]|\\.)*)"')
 SINGLE_QUOTED_RE = re.compile(r"'(?P<body>(?:[^']|'')*)'")
 ESCAPE_RE = re.compile(r"\\(?:x([0-9a-fA-F]{2})|u([0-9a-fA-F]{4})|U([0-9a-fA-F]{8}))")
-# A line whose value is a flow collection: `- {`, `steps: [`, `- ? {`, `k: &a {`.
-# `{` or `[` elsewhere on a line is plain text, e.g. `echo ${{ x }}`.
+# The highest Unicode code point; a `\U` escape above it is not a character.
+MAX_CODE_POINT = 0x10FFFF
+# A line whose value is a flow collection: `- {`, `steps: [`, `- ? {`, `: [`,
+# `--- {`, `k: &a {`. `{` or `[` elsewhere on a line is plain text, e.g.
+# `echo ${{ x }}`.
 FLOW_START_RE = re.compile(
-    r"""\s*(?:[-?]\s+)*"""
+    r"""\s*(?:---\s+)?(?:[-?:]\s+)*"""
     r"""(?:(?:"[^"]*"|'[^']*'|[^\s'"#:{\[&!][^#:]*?)\s*:\s+)?"""
     r"""(?:[&!]\S*\s+)*(?=[{\[])"""
 )
@@ -250,6 +255,18 @@ class _LineState:
         self.block_indent = None
 
 
+class _UnreadableKey(Exception):
+    """A key at key position that the reader cannot decode or does not see end."""
+
+
+def _decode_escape(match):
+    """Return the character that a `\\x`, `\\u` or `\\U` escape in a key spells."""
+    code_point = int("".join(match.groups("")), 16)
+    if code_point > MAX_CODE_POINT:
+        raise _UnreadableKey("a quoted key with an out-of-range escape")
+    return chr(code_point)
+
+
 def _indent(line):
     return len(line) - len(line.lstrip(" "))
 
@@ -259,7 +276,9 @@ def _read_uses_key(text, flow=False, explicit=False):
 
     Returns `(has_properties, quoted, rest)`, where `rest` is the text after the
     colon, or None when the key is not `uses`. A quoted key counts after its
-    escapes (`\\u0065`) are decoded.
+    escapes (`\\u0065`) are decoded. Raises `_UnreadableKey` for a quoted key that
+    does not end on this line (`"u\\` folded onto the next line) or that holds an
+    escape past U+10FFFF.
     """
     props = (PROPS_FLOW_RE if flow else PROPS_BLOCK_RE).match(text)
     has_properties = bool(props.group())
@@ -267,10 +286,10 @@ def _read_uses_key(text, flow=False, explicit=False):
     if text[:1] in ("'", '"'):
         quoted = DOUBLE_QUOTED_RE.match(text) if text[0] == '"' else SINGLE_QUOTED_RE.match(text)
         if quoted is None:
-            return None
+            raise _UnreadableKey("a quoted key that does not end on its line")
         body = quoted.group("body")
         if text[0] == '"':
-            body = ESCAPE_RE.sub(lambda m: chr(int("".join(m.groups("")), 16)), body)
+            body = ESCAPE_RE.sub(_decode_escape, body)
         if body != "uses":
             return None
         after = text[quoted.end():].lstrip()
@@ -312,11 +331,14 @@ def _scan_flow(text, state):
                 state.explicit = True
                 i += 1
                 continue
-            if (
-                state.expect_key
-                and _read_uses_key(text[i:], flow=True, explicit=state.explicit) is not None
-            ):
-                violation = _unreadable_uses("`uses` key inside a flow mapping")
+            if state.expect_key:
+                try:
+                    key = _read_uses_key(text[i:], flow=True, explicit=state.explicit)
+                except _UnreadableKey as error:
+                    violation = _unreadable_uses(str(error))
+                else:
+                    if key is not None:
+                        violation = _unreadable_uses("`uses` key inside a flow mapping")
             state.explicit = False
             state.expect_key = char in "{[,"
             if char in "{[":
@@ -335,7 +357,10 @@ def _check_block_line(line, self_repo, locked, state):
     rest = line[lead.end():]
     if "?" in lead.group("marks") and (not rest.strip() or rest.lstrip().startswith("#")):
         return _unreadable_uses("an explicit `?` key whose key is on a later line")
-    key = _read_uses_key(rest, explicit="?" in lead.group("marks"))
+    try:
+        key = _read_uses_key(rest, explicit="?" in lead.group("marks"))
+    except _UnreadableKey as error:
+        return _unreadable_uses(str(error))
     if key is not None:
         has_properties, quoted, value = key
         if "?" in lead.group("marks"):
