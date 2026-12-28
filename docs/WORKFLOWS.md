@@ -621,6 +621,8 @@ central index or `:latest` (see Notes below).
 | `source-repo` | string | no | `''` | `owner/repo` to build from when the source is **not** the calling repo (e.g. republishing Ghostty from `tuna-os/blueshell`). Empty checks out the caller at the calling ref. |
 | `source-ref` | string | no | `''` | Branch/tag/SHA within `source-repo`. Empty means that repo's default branch. Ignored when `source-repo` is empty. |
 | `attach-bundles` | boolean | no | `false` | Build a `.flatpak` bundle per arch and attach it to the GitHub release on tag push. |
+| `app-tarball` | string | no | `''` | Also pack each arch's built `/app` tree as `<name>-<arch>.tar.gz` (plus `.sha256`) and attach it to the GitHub release on tag push, for FlatPark. Requires `attach-bundles: true`. Must be a plain file name (`[A-Za-z0-9._-]`); empty packs nothing. |
+| `app-tarball-command` | string | no | `''` | The executable under `bin/` that must exist in the packed tree, when it is not named like `app-tarball`. Empty means `bin/<app-tarball>`. Must be a plain file name (`[A-Za-z0-9._-]`). |
 | `generate-cargo-sources` | boolean | no | `false` | Run `flatpak-cargo-generator` against `cargo-lock-path` before building. The generator is pinned to a reviewed upstream commit and SHA-256-verified before it runs; bump both values in the step together. |
 | `cargo-lock-path` | string | no | `Cargo.lock` | Cargo lock file path for the generator. |
 | `cargo-sources-output` | string | no | `build-aux/cargo-sources.json` | Output path for the generated cargo sources. |

@@ -132,7 +132,7 @@ divergence fails the `Policy checker self-test` step rather than going
 unnoticed.
 
 `renovate-policy-check.yml` lists both copies in its `paths:` filter (#189),
-so editing either one runs that assertion. The same contract covers all three
+so editing either one runs that assertion. The same contract covers all four
 `project-starter/scripts/` checkers; `docs/SCRIPTS.md` lists where each copy's
 sync assertion runs.
 
