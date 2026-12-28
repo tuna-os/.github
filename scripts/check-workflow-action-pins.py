@@ -29,8 +29,9 @@ ignores any `uses:` that lives inside a comment, a string value or a block scala
 (`run: |`). It keeps just enough state across lines to know when it is inside a
 block scalar or a flow collection (`{ ... }`, `[ ... ]`). Spellings it cannot
 follow -- an empty value, a block scalar, a YAML tag, an alias or anchor, a quoted
-scalar that runs onto the next line, a quoted or escaped key, a key with an anchor
-or tag, an explicit `?` key, or a `uses` key inside a flow collection -- are
+scalar that runs onto the next line, an escape sequence in a double-quoted value, a
+quoted or escaped key, a key with an anchor or tag, an explicit `?` key (also inside a
+flow collection), or a `uses` key inside a flow collection -- are
 violations, so a mutable ref cannot pass by hiding in unseen syntax.
 
 Usage:
@@ -186,8 +187,10 @@ def check_uses_value(value, self_repo=None, locked=frozenset()):
 
     A value the line reader cannot follow -- empty, a block scalar (`|`, `>`
     with `-`/`+` modifiers), a YAML tag (`!...`), an alias or anchor (`*a`,
-    `&a`), or a quoted scalar with no closing quote -- is a violation: the
-    reference may sit on an unseen line.
+    `&a`), a quoted scalar with no closing quote, or a double-quoted scalar
+    with a backslash escape (`\\x40` decodes to `@`) -- is a violation: the
+    reference may sit on an unseen line or be spelled in a form the reader does
+    not decode.
     """
     value = _strip_inline_comment(value).strip()
     if not value:
@@ -202,6 +205,11 @@ def check_uses_value(value, self_repo=None, locked=frozenset()):
         if len(value) < 2 or value[-1] != value[0]:
             return _unreadable_uses(
                 f"uses value `{value}` is a quoted scalar that continues on the next line"
+            )
+        if value[0] == '"' and "\\" in value:
+            return _unreadable_uses(
+                f"uses value `{value}` has an escape sequence in double quotes "
+                f"(`\\x40` is `@`)"
             )
         value = value[1:-1]
     if value.strip().startswith("docker://"):
@@ -236,6 +244,8 @@ class _LineState:
         self.quote = ""
         # True when the next token in a flow collection is a mapping key.
         self.expect_key = False
+        # True after a `?` marker that begins an explicit key in a flow collection.
+        self.explicit = False
         # Indent of the key that opened the current block scalar, else None.
         self.block_indent = None
 
@@ -297,8 +307,17 @@ def _scan_flow(text, state):
         elif char == "#" and (i == 0 or text[i - 1].isspace()):
             break
         elif not char.isspace():
-            if state.expect_key and _read_uses_key(text[i:], flow=True) is not None:
+            if state.expect_key and char == "?" and not text[i + 1:i + 2].strip():
+                # An explicit-key marker: the key follows, here or on a later line.
+                state.explicit = True
+                i += 1
+                continue
+            if (
+                state.expect_key
+                and _read_uses_key(text[i:], flow=True, explicit=state.explicit) is not None
+            ):
                 violation = _unreadable_uses("`uses` key inside a flow mapping")
+            state.explicit = False
             state.expect_key = char in "{[,"
             if char in "{[":
                 state.depth += 1
@@ -313,7 +332,10 @@ def _scan_flow(text, state):
 def _check_block_line(line, self_repo, locked, state):
     """Check one line that is not inside a flow collection or block scalar."""
     lead = BLOCK_LEAD_RE.match(line)
-    key = _read_uses_key(line[lead.end():], explicit="?" in lead.group("marks"))
+    rest = line[lead.end():]
+    if "?" in lead.group("marks") and (not rest.strip() or rest.lstrip().startswith("#")):
+        return _unreadable_uses("an explicit `?` key whose key is on a later line")
+    key = _read_uses_key(rest, explicit="?" in lead.group("marks"))
     if key is not None:
         has_properties, quoted, value = key
         if "?" in lead.group("marks"):
