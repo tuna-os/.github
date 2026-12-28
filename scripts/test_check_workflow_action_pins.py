@@ -114,6 +114,62 @@ class TestCheckUsesValue(unittest.TestCase):
             ),
         )
 
+    def test_empty_value_is_violation(self):
+        for value in ("", "   ", "# ref on the next line"):
+            with self.subTest(value=value):
+                violation = check.check_uses_value(value)
+                self.assertIn("cannot follow", violation)
+                self.assertIn("uses: owner/repo@<sha>", violation)
+
+    def test_block_scalar_value_is_violation(self):
+        for marker in (">", ">-", ">+", "|", "|-", "|+"):
+            with self.subTest(marker=marker):
+                violation = check.check_uses_value(marker)
+                self.assertIn("cannot follow", violation)
+                self.assertIn("uses: owner/repo@<sha>", violation)
+
+    def test_tagged_value_is_violation(self):
+        for ref in ("main", SHA):
+            with self.subTest(ref=ref):
+                violation = check.check_uses_value(f"!!str actions/checkout@{ref}")
+                self.assertIn("cannot follow", violation)
+                self.assertIn("uses: owner/repo@<sha>", violation)
+
+    def test_alias_or_anchor_value_is_violation(self):
+        for value in ("*a", "&a actions/checkout@main", f"&a actions/checkout@{SHA}"):
+            with self.subTest(value=value):
+                violation = check.check_uses_value(value)
+                self.assertIn("cannot follow", violation)
+                self.assertIn("uses: owner/repo@<sha>", violation)
+
+    def test_escape_in_double_quoted_value_is_violation(self):
+        # YAML decodes `\x40`, `\u0040` and `\U00000040` to `@` inside double quotes.
+        for value in (
+            '"actions/checkout\\x40main"',
+            '"actions/checkout\\u0040main"',
+            '"actions/checkout\\U00000040main"',
+            f'"actions/checkout\\x40{SHA}"',
+            '"actions/checkout\\"',
+            '"actions\\/checkout@main"',
+        ):
+            with self.subTest(value=value):
+                violation = check.check_uses_value(value)
+                self.assertIn("cannot follow", violation)
+                self.assertIn("escape", violation)
+                self.assertIn("uses: owner/repo@<sha>", violation)
+
+    def test_backslash_in_single_quoted_value_is_literal(self):
+        # Single quotes have no escapes: the text is read as written.
+        self.assertIsNone(check.check_uses_value("'actions/checkout\\x40main'"))
+        self.assertIn("mutable ref", check.check_uses_value("'actions/checkout@ma\\in'"))
+
+    def test_unclosed_quoted_value_is_violation(self):
+        for value in ('"actions/checkout', "'actions/checkout", '"', "'"):
+            with self.subTest(value=value):
+                violation = check.check_uses_value(value)
+                self.assertIn("cannot follow", violation)
+                self.assertIn("uses: owner/repo@<sha>", violation)
+
 
 class TestCheckLine(unittest.TestCase):
     def test_list_item_uses(self):
@@ -130,6 +186,400 @@ class TestCheckLine(unittest.TestCase):
 
     def test_sha_line_compliant(self):
         self.assertIsNone(check.check_line(f"        uses: actions/checkout@{SHA}"))
+
+    def test_empty_uses_is_violation(self):
+        for line in (
+            "      - uses:",
+            "        uses:",
+            "      - uses:   ",
+            "      - uses: # ref on the next line",
+        ):
+            with self.subTest(line=line):
+                violation = check.check_line(line)
+                self.assertIn("cannot follow", violation)
+                self.assertIn("uses: owner/repo@<sha>", violation)
+
+    def test_block_scalar_uses_is_violation(self):
+        for marker in (">", ">-", ">+", "|", "|-", "|+"):
+            with self.subTest(marker=marker):
+                violation = check.check_line(f"      - uses: {marker}")
+                self.assertIn("cannot follow", violation)
+                self.assertIn("uses: owner/repo@<sha>", violation)
+
+    def test_flow_mapping_uses_is_violation(self):
+        for line in (
+            "      - { uses: actions/checkout@main }",
+            "      - {uses:actions/checkout@main}",
+            '      - { "uses": actions/checkout@main }',
+            f"      - {{ uses: actions/checkout@{SHA} }}",
+        ):
+            with self.subTest(line=line):
+                violation = check.check_line(line)
+                self.assertIn("cannot follow", violation)
+                self.assertIn("uses: owner/repo@<sha>", violation)
+
+    def test_flow_mapping_without_uses_is_ignored(self):
+        self.assertIsNone(check.check_line('      - { run: "uses: hi" }'))
+
+    def test_quoted_uses_key_is_violation(self):
+        for quote in ('"', "'"):
+            for ref in ("main", SHA):
+                with self.subTest(quote=quote, ref=ref):
+                    line = f"      - {quote}uses{quote}: actions/checkout@{ref}"
+                    violation = check.check_line(line)
+                    self.assertIn("cannot follow", violation)
+                    self.assertIn("uses: owner/repo@<sha>", violation)
+
+    def test_tagged_uses_is_violation(self):
+        violation = check.check_line("      - uses: !!str actions/checkout@main")
+        self.assertIn("cannot follow", violation)
+        self.assertIn("uses: owner/repo@<sha>", violation)
+
+    def test_space_before_colon_is_still_checked(self):
+        self.assertIn("@main", check.check_line("      - uses : actions/checkout@main"))
+        self.assertIn("@main", check.check_line("        uses  :  actions/checkout@main"))
+        self.assertIsNone(check.check_line(f"      - uses : actions/checkout@{SHA}"))
+
+    def test_space_before_colon_empty_or_block_value_is_violation(self):
+        for line in ("      - uses :", "      - uses : # next line", "      - uses : >-"):
+            with self.subTest(line=line):
+                self.assertIn("cannot follow", check.check_line(line))
+
+    def test_nested_flow_mapping_uses_is_violation(self):
+        for line in (
+            "      - [ { uses: actions/checkout@main } ]",
+            "    steps: [{uses: actions/checkout@main}]",
+            f"    steps: [{{ uses: actions/checkout@{SHA} }}]",
+            '    steps: [ { "uses" : actions/checkout@main } ]',
+            "    - !!map { uses: actions/checkout@main }",
+            "    - { name: x, uses: actions/checkout@main }",
+            "    - { &a uses: actions/checkout@main }",
+            '    - { "us\\u0065s": actions/checkout@main }',
+        ):
+            with self.subTest(line=line):
+                violation = check.check_line(line)
+                self.assertIn("cannot follow", violation)
+                self.assertIn("uses: owner/repo@<sha>", violation)
+
+    def test_flow_mapping_continuation_line_is_violation(self):
+        # The `uses` key sits on a later line of a flow mapping that opened earlier.
+        for lines in (
+            ["  - {", "      name: x,", "      uses: actions/checkout@main", "    }"],
+            ["  - { name: x,", "      uses: actions/checkout@main }"],
+            ["  - { name: x,", f"      uses: actions/checkout@{SHA} }}"],
+            ["  - { name: x,", '      "uses": actions/checkout@main }'],
+            ["  - [", "      { name: x,", "        uses: actions/checkout@main } ]"],
+            ["  - { name: x, run: 'a, b',", "      uses: actions/checkout@main }"],
+        ):
+            with self.subTest(lines=lines):
+                violations = check.check_lines(lines)
+                self.assertEqual(len(violations), 1)
+                self.assertIn("cannot follow", violations[0])
+                self.assertIn("uses: owner/repo@<sha>", violations[0])
+
+    def test_explicit_key_inside_flow_mapping_is_violation(self):
+        for line in (
+            "  - { ? uses : actions/checkout@main }",
+            f"  - {{ ? uses : actions/checkout@{SHA} }}",
+            "  - {? uses: actions/checkout@main}",
+            '  - { ? "uses" : actions/checkout@main }',
+            "  - { ? &a uses : actions/checkout@main }",
+            "  - { name: x, ? uses : actions/checkout@main }",
+            "  - [ ? uses : actions/checkout@main ]",
+            "  - [ { ? uses : actions/checkout@main } ]",
+            '  - { ? "us\\u0065s" : actions/checkout@main }',
+        ):
+            with self.subTest(line=line):
+                violation = check.check_line(line)
+                self.assertIn("cannot follow", violation)
+                self.assertIn("uses: owner/repo@<sha>", violation)
+
+    def test_explicit_key_inside_flow_mapping_continuation_is_violation(self):
+        for lines in (
+            ["  - { name: x,", "      ? uses : actions/checkout@main }"],
+            ["  - {", "      ? uses : actions/checkout@main", "    }"],
+            ["  - { name: x, ?", "      uses : actions/checkout@main }"],
+            ["  - { name: x, ?", "      uses", "      : actions/checkout@main }"],
+            ["  - [", "      { ? uses : actions/checkout@main } ]"],
+        ):
+            with self.subTest(lines=lines):
+                violations = check.check_lines(lines)
+                self.assertEqual(len(violations), 1)
+                self.assertIn("cannot follow", violations[0])
+                self.assertIn("uses: owner/repo@<sha>", violations[0])
+
+    def test_explicit_key_inside_flow_mapping_other_keys_are_ignored(self):
+        for line in (
+            "  - { ? name : uses }",
+            "  - { ? name : x, run: y }",
+            "  - { ?uses: x }",
+            "  - { ? 'run' : echo hi }",
+            "  - { name: ? , run: x }",
+        ):
+            with self.subTest(line=line):
+                self.assertIsNone(check.check_line(line))
+
+    def test_explicit_key_in_flow_mapping_ends_with_the_mapping(self):
+        lines = [
+            "  - { name: x, ?",
+            "      run : y }",
+            "  - uses: actions/checkout@main",
+            f"  - uses: actions/checkout@{SHA}",
+        ]
+        violations = check.check_lines(lines)
+        self.assertEqual(len(violations), 1)
+        self.assertIn("@main", violations[0])
+
+    def test_explicit_key_on_a_later_line_is_violation(self):
+        # `?` alone: the key is on a following line that the reader does not tie to it.
+        for line in ("  - ?", "    ?", "  - ? # key follows"):
+            with self.subTest(line=line):
+                violation = check.check_line(line)
+                self.assertIn("cannot follow", violation)
+                self.assertIn("uses: owner/repo@<sha>", violation)
+
+    def test_flow_mapping_state_ends_with_the_mapping(self):
+        lines = [
+            "  - { name: x,",
+            "      run: 'echo, uses: y' }  # uses: z",
+            "  - uses: actions/checkout@main",
+            f"  - uses: actions/checkout@{SHA}",
+        ]
+        violations = check.check_lines(lines)
+        self.assertEqual(len(violations), 1)
+        self.assertIn("@main", violations[0])
+
+    def test_flow_mapping_continuation_without_uses_is_ignored(self):
+        lines = [
+            "  - { name: x,",
+            '      run: "uses: a, uses: b@main",',
+            "      # uses: c@main",
+            "      env: { A: 1, B: [uses, 2] } }",
+        ]
+        self.assertEqual(check.check_lines(lines), [])
+
+    def test_node_properties_before_uses_key_are_violations(self):
+        for line in (
+            "  - &x uses: actions/checkout@main",
+            f"  - &x uses: actions/checkout@{SHA}",
+            "  - !!str uses: actions/checkout@main",
+            "    !!str uses: actions/checkout@main",
+            "  - &x !!str uses: actions/checkout@main",
+        ):
+            with self.subTest(line=line):
+                violation = check.check_line(line)
+                self.assertIn("cannot follow", violation)
+                self.assertIn("uses: owner/repo@<sha>", violation)
+
+    def test_explicit_key_uses_is_violation(self):
+        for line in ("  - ? uses", "    ? uses", '  - ? "uses"', "  - ? uses # key"):
+            with self.subTest(line=line):
+                violation = check.check_line(line)
+                self.assertIn("cannot follow", violation)
+                self.assertIn("uses: owner/repo@<sha>", violation)
+
+    def test_explicit_key_file_is_flagged_once(self):
+        lines = ["steps:", "  - ? uses", "    : actions/checkout@main"]
+        self.assertEqual(len(check.check_lines(lines)), 1)
+
+    def test_escaped_quoted_uses_key_is_violation(self):
+        for line in (
+            '  - "us\\u0065s": actions/checkout@main',
+            '  - "\\x75ses": actions/checkout@main',
+            '  - "u\\u0073es": actions/checkout@main',
+        ):
+            with self.subTest(line=line):
+                violation = check.check_line(line)
+                self.assertIn("cannot follow", violation)
+                self.assertIn("uses: owner/repo@<sha>", violation)
+
+    def test_explicit_value_marker_uses_is_violation(self):
+        # tuna-os/.github#526: after `? steps`, a `:` marker introduces the value.
+        for value in (
+            "[{uses: actions/checkout@main}]",
+            "{ uses: actions/checkout@main }",
+            "- { uses: actions/checkout@main }",
+            "uses: actions/checkout@main",
+        ):
+            with self.subTest(value=value):
+                violations = check.check_lines(["? steps", f"  : {value}"])
+                self.assertEqual(len(violations), 1)
+                self.assertTrue(
+                    "cannot follow" in violations[0] or "@main" in violations[0]
+                )
+        self.assertIn("@main", check.check_line("  : uses: actions/checkout@main"))
+        self.assertEqual(
+            check.check_lines(["? steps", f"  : uses: actions/checkout@{SHA}"]), []
+        )
+
+    def test_explicit_value_marker_flow_spans_lines(self):
+        lines = ["? steps", "  : [", "    { uses: actions/checkout@main } ]"]
+        self.assertEqual(len(check.check_lines(lines)), 1)
+
+    def test_explicit_value_marker_other_values_are_ignored(self):
+        for lines in (
+            ["? steps", "  : [{name: x}]"],
+            ["? steps", "  : run: echo hi"],
+            ["? steps", "  :"],
+            ["  :foo: bar"],
+        ):
+            with self.subTest(lines=lines):
+                self.assertEqual(check.check_lines(lines), [])
+
+    def test_flow_collection_after_document_start_is_violation(self):
+        for line in (
+            "--- {uses: actions/checkout@main}",
+            "--- [{uses: actions/checkout@main}]",
+            "---   { uses: actions/checkout@main }",
+        ):
+            with self.subTest(line=line):
+                violation = check.check_line(line)
+                self.assertIn("cannot follow", violation)
+                self.assertIn("uses: owner/repo@<sha>", violation)
+
+    def test_document_start_other_content_is_ignored(self):
+        for line in ("---", "--- {name: x}", "--- [a, b]", "--- # comment"):
+            with self.subTest(line=line):
+                self.assertIsNone(check.check_line(line))
+
+    def test_out_of_range_escape_in_key_is_violation(self):
+        # `\UFFFFFFFF` is past U+10FFFF; it must not raise out of chr().
+        for line in (
+            '  - "\\UFFFFFFFF": x',
+            '  - { "\\UFFFFFFFF": x }',
+            '  - { a: 1, "\\U00110000": x }',
+        ):
+            with self.subTest(line=line):
+                violation = check.check_line(line)
+                self.assertIn("cannot follow", violation)
+                self.assertIn("uses: owner/repo@<sha>", violation)
+
+    def test_out_of_range_escape_keeps_other_findings(self):
+        lines = [
+            '  - "\\UFFFFFFFF": x',
+            "  - uses: actions/checkout@main",
+        ]
+        violations = check.check_lines(lines)
+        self.assertEqual(len(violations), 2)
+        self.assertIn("@main", violations[1])
+
+    def test_valid_escapes_in_other_keys_are_still_ignored(self):
+        for line in ('  - "\\U0001F600": x', '  - { "\\U0010FFFF": x }'):
+            with self.subTest(line=line):
+                self.assertIsNone(check.check_line(line))
+
+    def test_folded_quoted_key_is_violation(self):
+        for lines in (
+            ['  - "u\\', '  ses": actions/checkout@main'],
+            ['  - { "u\\', '  ses": actions/checkout@main }'],
+            ["  - 'us", "  es': actions/checkout@main"],
+            ['  - { a: 1, "u\\', '  ses": actions/checkout@main }'],
+        ):
+            with self.subTest(lines=lines):
+                violations = check.check_lines(lines)
+                self.assertGreaterEqual(len(violations), 1)
+                for violation in violations:
+                    self.assertIn("cannot follow", violation)
+
+    def test_folded_quoted_flow_key_state_ends_with_the_mapping(self):
+        lines = [
+            '  - { "u\\',
+            '  ses": actions/checkout@main }',
+            f"  - uses: actions/checkout@{SHA}",
+            "  - uses: actions/checkout@main",
+        ]
+        violations = check.check_lines(lines)
+        self.assertEqual(len(violations), 2)
+        self.assertIn("@main", violations[1])
+
+    def test_other_quoted_keys_are_ignored(self):
+        for line in (
+            '  - "run": echo hi',
+            "  - 'name': uses",
+            '  - "uses-not": x',
+            '  - "a\\u0062": x',
+            "  - &x name: foo",
+            "  - !!str name: foo",
+            "  - ? name",
+        ):
+            with self.subTest(line=line):
+                self.assertIsNone(check.check_line(line))
+
+    def test_alias_uses_is_violation(self):
+        for line in (
+            "      - uses: *a",
+            "      - uses : *a",
+            "      - uses: &a actions/checkout@main",
+        ):
+            with self.subTest(line=line):
+                self.assertIn("cannot follow", check.check_line(line))
+
+    def test_multiline_quoted_uses_is_violation(self):
+        for line in ('      - uses: "actions/checkout', "      - uses: 'actions/checkout"):
+            with self.subTest(line=line):
+                self.assertIn("cannot follow", check.check_line(line))
+
+    def test_escaped_double_quoted_uses_value_is_violation(self):
+        for line in (
+            '  - uses: "actions/checkout\\x40main"',
+            '  - uses: "actions/checkout\\u0040main"',
+            '  - uses: "actions/checkout\\U00000040main"',
+            '  - uses : "actions/checkout\\x40main" # note',
+        ):
+            with self.subTest(line=line):
+                violation = check.check_line(line)
+                self.assertIn("cannot follow", violation)
+                self.assertIn("uses: owner/repo@<sha>", violation)
+
+    def test_closed_quoted_uses_still_accepted(self):
+        for quote in ('"', "'"):
+            line = f"      - uses: {quote}actions/checkout@{SHA}{quote}"
+            self.assertIsNone(check.check_line(line))
+
+    def test_string_mentioning_uses_is_ignored(self):
+        for line in (
+            '      - run: echo "uses: foo/bar@main"',
+            "      - name: reusable, see uses docs",
+            "        run: echo uses",
+            "      echo a, uses: b",
+            '      echo "a, uses: b@main"',
+            "      - name: hello, uses: foo",
+            "      run: echo {uses: b@main}",
+            "      run: echo a - { uses: b@main }",
+            "      if: ${{ matrix.os == 'x', uses: b@main }}",
+            f"      - uses: actions/checkout@{SHA} # pinned, uses: v4",
+            f"      - uses: actions/checkout@{SHA} # {{ uses: v4 }}",
+        ):
+            with self.subTest(line=line):
+                self.assertIsNone(check.check_line(line))
+
+    def test_block_scalar_content_is_not_read_as_workflow_keys(self):
+        lines = [
+            "    steps:",
+            "      - run: |",
+            "          echo a, uses: b",
+            "          { uses: x@main }",
+            "          uses: x@main",
+            "",
+            "          - uses: y@main",
+            "      - name: z",
+            "        run: >-  # folded",
+            "          uses: x@main",
+            "      - uses: actions/checkout@main",
+        ]
+        violations = check.check_lines(lines)
+        self.assertEqual(len(violations), 1)
+        self.assertIn("actions/checkout@main", violations[0])
+
+    def test_block_scalar_ends_at_the_key_indent(self):
+        lines = [
+            "      - run: |",
+            "          echo hi",
+            "        uses: actions/checkout@main",
+        ]
+        violations = check.check_lines(lines)
+        self.assertEqual(len(violations), 1)
+        self.assertIn("@main", violations[0])
 
 
 class TestCheckFile(unittest.TestCase):
@@ -149,6 +599,25 @@ class TestCheckFile(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             (Path(d) / "ci.yml").write_text(f"uses: actions/checkout@{SHA}\n")
             self.assertEqual(check.check_file(Path(d) / "ci.yml"), [])
+
+    def test_unparsed_spellings_all_flagged(self):
+        # tuna-os/.github#519: each spelling below hides a mutable `@main` ref
+        # from the line reader, so each is a violation.
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "ci.yml").write_text(
+                "steps:\n"
+                "  - uses:\n"
+                "      actions/checkout@main\n"
+                "  - { uses: actions/checkout@main }\n"
+                "  - uses: >-\n"
+                "      actions/checkout@main\n"
+                '  - "uses": actions/checkout@main\n'
+                "  - uses: !!str actions/checkout@main\n"
+            )
+            violations = check.check_file(Path(d) / "ci.yml")
+        self.assertEqual(len(violations), 5)
+        for violation in violations:
+            self.assertIn("cannot follow", violation)
 
 
 LOCKFILE = """\
