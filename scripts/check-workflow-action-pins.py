@@ -74,11 +74,13 @@ def _extract_ref(value):
     """Return the ref part of a `uses:` value, or None if it is unpinned-by-form.
 
     A relative reference (`./.github/workflows/reusable-lint.yml`) has no `@` and
-    is always pinned to the current tree, so it is not a violation.
+    is always pinned to the current tree, so it is not a violation. A value that
+    ends with `@` has an empty ref, which is never a SHA and so is a violation.
     """
     if "@" not in value:
         return None
-    return REF_RE.search(value).group("ref")
+    match = REF_RE.search(value)
+    return match.group("ref") if match is not None else ""
 
 
 def _lock_key(value):

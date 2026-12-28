@@ -23,6 +23,7 @@ The established validation scripts below are dependency-free (written using Pyth
   - [8. `check-closing-keywords.py`](#8-check-closing-keywordspy)
   - [9. `check-job-installs.py`](#9-check-job-installspy)
   - [10. `check-publishing-workflow-rulesets.py`](#10-check-publishing-workflow-rulesetspy)
+  - [11. `fuzz-workflow-checkers.py`](#11-fuzz-workflow-checkerspy)
 - [Synchronization with `project-starter`](#synchronization-with-project-starter)
 - [Authoring & Updating Policy Scripts](#authoring--updating-policy-scripts)
 
@@ -42,6 +43,7 @@ The established validation scripts below are dependency-free (written using Pyth
 | [`check-workflow-path-filters.py`](#7-check-workflow-path-filterspy) | Fails on a pull request `paths:` filter that has no listed reason | `scripts/` (synced to `project-starter/scripts/`) | `workflow-permissions-check.yml` (step `Check pull request path filters`). `script-self-tests.yml` runs its tests |
 | [`check-job-installs.py`](#9-check-job-installspy) | Reports unsafe PyPI/npm installs in workflow `run:` steps, including installs in credentialed or write-enabled jobs | `scripts/` | `actions-security.yml` (report-only). `script-self-tests.yml` runs its tests |
 | [`check-publishing-workflow-rulesets.py`](#10-check-publishing-workflow-rulesetspy) | Checks whether protected publishing workflow refs have a matching ruleset | `scripts/` | `publishing-workflow-ruleset-check.yml` |
+| [`fuzz-workflow-checkers.py`](#11-fuzz-workflow-checkerspy) | Mutation-fuzzes the hand-written workflow readers for crashes and pinning-property failures | `scripts/` | None: run it by hand. `script-self-tests.yml` runs its baseline test |
 | [`test-codecov-upload-check.py`](../scripts/test-codecov-upload-check.py) | Tests the reusable Codecov upload check in report-only and enforcing modes | `scripts/` | `script-self-tests.yml` runs it |
 | [`test-declared-checks.py`](../scripts/test-declared-checks.py) | Tests suite discovery and baseline parsing in `declared-checks.yml` | `scripts/` | `script-self-tests.yml` runs it |
 | [`enrollment-report.py`](../organization/README.md) | Experimental read-only policy conformance report over local checkouts | `scripts/` | `enrollment-prototype-test.yml` (tests only) |
@@ -447,6 +449,27 @@ python3 scripts/test_check_publishing_workflow_rulesets.py
 
 The test uses workflow and ruleset JSON fixtures and does not contact GitHub.
 Exit code `1` reports uncovered refs; API/configuration errors exit `2`.
+
+---
+
+### 11. `fuzz-workflow-checkers.py`
+
+#### Purpose & Policy Background
+Mutation-fuzzes the hand-written workflow readers ([tuna-os/.github#521](https://github.com/tuna-os/.github/issues/521)): the permissions, action-pins and path-filter checkers and the job-installs scanner parse workflow text with regexes and indentation rules, not a YAML parser, and each gates pull requests. The fuzzer mutates the workflows in `.github/workflows/` and `project-starter/.github/workflows/` (character insert, delete and duplicate, NUL and CR bytes, odd indentation) and feeds every mutant to `check_file`, `find_pr_path_filters`, `find_unreadable_triggers` and `scan_workflow_text`, asserting (a) no exception other than a documented one (`UnicodeDecodeError`) and (b) that replacing every `uses:` ref in a passing file with a 40-hex SHA never creates a new action-pins violation. On failure it prints the seed, the iteration and the failing input. Standard library only, like the checks themselves.
+
+#### CLI Usage & Examples
+```bash
+# Full baseline run (must exit 0)
+python3 scripts/fuzz-workflow-checkers.py --iterations 2000 --seed 1
+
+# Short fixed-seed baseline, as run by script-self-tests.yml
+python3 scripts/test_fuzz_workflow_checkers.py
+```
+
+#### Exit Codes
+- `0`: No crashes and no property failures across all iterations.
+- `1`: A reader crashed or the SHA-pinning property failed; the output names the seed, iteration and input.
+- `2`: Usage error (no corpus workflows found, or `--iterations` below 1).
 
 ---
 
