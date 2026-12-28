@@ -25,7 +25,10 @@ current and trustworthy; this script only checks coverage.
 
 It is intentionally dependency-free: it scans plain text for `uses:` lines so it
 runs on the ubuntu runner without a `pip install`. It does not parse YAML, so it
-ignores any `uses:` that lives inside a comment or a string value.
+ignores any `uses:` that lives inside a comment or a string value. Spellings it
+cannot follow -- an empty value, a block scalar, a YAML tag, a quoted key, or a
+flow mapping -- are violations, so a mutable ref cannot pass by hiding in
+unseen syntax.
 
 Usage:
     python3 check-workflow-action-pins.py .github/workflows [--json] [--quiet]
@@ -42,6 +45,15 @@ from pathlib import Path
 
 # A `uses:` key, optionally as a list item (`- uses:`), capturing the value.
 USES_RE = re.compile(r"^\s*(?:-\s+)?uses:\s*(?P<value>.+?)\s*$")
+# A `uses:` key with no value on its line (the reference is on a later line).
+USES_EMPTY_RE = re.compile(r"^\s*(?:-\s+)?uses:\s*(?:#.*)?$")
+# A quoted `uses` key, e.g. `"uses": ...` or `'uses': ...`.
+USES_QUOTED_KEY_RE = re.compile(r"""^\s*(?:-\s+)?['"]uses['"]\s*:""")
+# A flow mapping holding a `uses` key in key position (after `{` or `,`),
+# e.g. `- { uses: ... }`. Key position keeps a string value that merely
+# mentions `uses:` from flagging the line.
+USES_FLOW_RE = re.compile(r"^\s*(?:-\s+)?\{")
+USES_FLOW_KEY_RE = re.compile(r"""[{,]\s*['"]?uses['"]?\s*:""")
 # An immutable ref is a full 40-character lowercase hex commit SHA.
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 # A Docker image reference is immutable only when pinned to a sha256 digest.
@@ -68,6 +80,18 @@ def _strip_inline_comment(value):
         return ""
     hash_index = value.find(" #")
     return value[:hash_index] if hash_index != -1 else value
+
+
+def _unreadable_uses(detail):
+    """Return a fail-closed violation for a `uses:` spelling the reader cannot follow.
+
+    The reader only follows `uses: <ref>` on one line; anything else may hide
+    a mutable ref on an unseen line, so it is a violation rather than a skip.
+    """
+    return (
+        f"{detail} -- this reader cannot follow that spelling; write the reference "
+        f"as `uses: owner/repo@<sha>` on one line"
+    )
 
 
 def _extract_ref(value):
@@ -141,8 +165,18 @@ def check_uses_value(value, self_repo=None, locked=frozenset()):
 
     `locked` holds the `owner/repo@ref` keys that this workflow's lockfile
     entry pins; a tag or branch reference listed there is compliant.
+
+    A value the line reader cannot follow -- empty, a block scalar (`|`, `>`
+    with `-`/`+` modifiers), or a YAML tag (`!...`) -- is a violation: the
+    reference may sit on an unseen line.
     """
     value = _strip_inline_comment(value).strip()
+    if not value:
+        return _unreadable_uses("`uses:` has no value on its line")
+    if value.startswith("!"):
+        return _unreadable_uses(f"uses value `{value}` carries a YAML tag")
+    if value[0] in ">|":
+        return _unreadable_uses(f"uses value `{value}` is a block scalar")
     if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
         value = value[1:-1]
     if value.strip().startswith("docker://"):
@@ -173,9 +207,15 @@ def check_line(line, self_repo=None, locked=frozenset()):
     if line.lstrip().startswith("#"):
         return None
     match = USES_RE.match(line)
-    if match is None:
-        return None
-    return check_uses_value(match.group("value"), self_repo, locked)
+    if match is not None:
+        return check_uses_value(match.group("value"), self_repo, locked)
+    if USES_EMPTY_RE.match(line):
+        return _unreadable_uses("`uses:` has no value on its line")
+    if USES_QUOTED_KEY_RE.match(line):
+        return _unreadable_uses("quoted `uses` key")
+    if USES_FLOW_RE.match(line) and USES_FLOW_KEY_RE.search(line):
+        return _unreadable_uses("`uses` key inside a flow mapping")
+    return None
 
 
 def check_file(path, self_repo=None):

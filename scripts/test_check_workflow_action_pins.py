@@ -107,6 +107,27 @@ class TestCheckUsesValue(unittest.TestCase):
             ),
         )
 
+    def test_empty_value_is_violation(self):
+        for value in ("", "   ", "# ref on the next line"):
+            with self.subTest(value=value):
+                violation = check.check_uses_value(value)
+                self.assertIn("cannot follow", violation)
+                self.assertIn("uses: owner/repo@<sha>", violation)
+
+    def test_block_scalar_value_is_violation(self):
+        for marker in (">", ">-", ">+", "|", "|-", "|+"):
+            with self.subTest(marker=marker):
+                violation = check.check_uses_value(marker)
+                self.assertIn("cannot follow", violation)
+                self.assertIn("uses: owner/repo@<sha>", violation)
+
+    def test_tagged_value_is_violation(self):
+        for ref in ("main", SHA):
+            with self.subTest(ref=ref):
+                violation = check.check_uses_value(f"!!str actions/checkout@{ref}")
+                self.assertIn("cannot follow", violation)
+                self.assertIn("uses: owner/repo@<sha>", violation)
+
 
 class TestCheckLine(unittest.TestCase):
     def test_list_item_uses(self):
@@ -123,6 +144,54 @@ class TestCheckLine(unittest.TestCase):
 
     def test_sha_line_compliant(self):
         self.assertIsNone(check.check_line(f"        uses: actions/checkout@{SHA}"))
+
+    def test_empty_uses_is_violation(self):
+        for line in (
+            "      - uses:",
+            "        uses:",
+            "      - uses:   ",
+            "      - uses: # ref on the next line",
+        ):
+            with self.subTest(line=line):
+                violation = check.check_line(line)
+                self.assertIn("cannot follow", violation)
+                self.assertIn("uses: owner/repo@<sha>", violation)
+
+    def test_block_scalar_uses_is_violation(self):
+        for marker in (">", ">-", ">+", "|", "|-", "|+"):
+            with self.subTest(marker=marker):
+                violation = check.check_line(f"      - uses: {marker}")
+                self.assertIn("cannot follow", violation)
+                self.assertIn("uses: owner/repo@<sha>", violation)
+
+    def test_flow_mapping_uses_is_violation(self):
+        for line in (
+            "      - { uses: actions/checkout@main }",
+            "      - {uses:actions/checkout@main}",
+            '      - { "uses": actions/checkout@main }',
+            f"      - {{ uses: actions/checkout@{SHA} }}",
+        ):
+            with self.subTest(line=line):
+                violation = check.check_line(line)
+                self.assertIn("cannot follow", violation)
+                self.assertIn("uses: owner/repo@<sha>", violation)
+
+    def test_flow_mapping_without_uses_is_ignored(self):
+        self.assertIsNone(check.check_line('      - { run: "uses: hi" }'))
+
+    def test_quoted_uses_key_is_violation(self):
+        for quote in ('"', "'"):
+            for ref in ("main", SHA):
+                with self.subTest(quote=quote, ref=ref):
+                    line = f"      - {quote}uses{quote}: actions/checkout@{ref}"
+                    violation = check.check_line(line)
+                    self.assertIn("cannot follow", violation)
+                    self.assertIn("uses: owner/repo@<sha>", violation)
+
+    def test_tagged_uses_is_violation(self):
+        violation = check.check_line("      - uses: !!str actions/checkout@main")
+        self.assertIn("cannot follow", violation)
+        self.assertIn("uses: owner/repo@<sha>", violation)
 
 
 class TestCheckFile(unittest.TestCase):
@@ -142,6 +211,25 @@ class TestCheckFile(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             (Path(d) / "ci.yml").write_text(f"uses: actions/checkout@{SHA}\n")
             self.assertEqual(check.check_file(Path(d) / "ci.yml"), [])
+
+    def test_unparsed_spellings_all_flagged(self):
+        # tuna-os/.github#519: each spelling below hides a mutable `@main` ref
+        # from the line reader, so each is a violation.
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "ci.yml").write_text(
+                "steps:\n"
+                "  - uses:\n"
+                "      actions/checkout@main\n"
+                "  - { uses: actions/checkout@main }\n"
+                "  - uses: >-\n"
+                "      actions/checkout@main\n"
+                '  - "uses": actions/checkout@main\n'
+                "  - uses: !!str actions/checkout@main\n"
+            )
+            violations = check.check_file(Path(d) / "ci.yml")
+        self.assertEqual(len(violations), 5)
+        for violation in violations:
+            self.assertIn("cannot follow", violation)
 
 
 LOCKFILE = """\
