@@ -133,6 +133,37 @@ class TestOracleCanFail(unittest.TestCase):
             failures = _check(b"on:\n  push:\n")
         self.assertEqual([name for name, _ in failures], ["find_pr_path_filters"])
 
+    def test_unreadable_spelling_violation_does_not_fail_property(self):
+        data = (
+            b'on:\n  schedule:\n    - cron: "0 7 * * 1\r\n"\n'
+            b"steps:\n  - uses: |actions/checkout@v1\n  - uses: actions/setup-python@v7\n"
+        )
+        stats = {}
+        self.assertEqual(_check(data, stats), [])
+        self.assertEqual(stats["property_mutable_refs"], 1)
+
+    def test_property_still_fails_on_pinning_error_alongside_unreadable_spelling(self):
+        real = fuzz.pins_mod.check_file
+
+        def rejects_pins(path, self_repo=None):
+            if fuzz.PIN_SHA in path.read_text(encoding="utf-8"):
+                return ["valid pin rejected"]
+            return real(path, self_repo)
+
+        data = b'"unclosed\nsteps:\n  - uses: actions/checkout@v1\n'
+        with mock.patch.object(fuzz.pins_mod, "check_file", rejects_pins):
+            failures = _check(data)
+        self.assertEqual([name for name, _ in failures], ["action-pins-sha-property"])
+        self.assertIn("valid pin rejected", failures[0][1])
+
+    def test_property_fails_if_rewrite_introduces_unreadable_spelling(self):
+        data = b"steps:\n  - uses: actions/checkout@v1\n"
+        broken = f'steps:\n  - uses: "actions/checkout@{fuzz.PIN_SHA}\n'
+        with mock.patch.object(fuzz, "_pin_uses_refs", return_value=(broken, 1)):
+            failures = _check(data)
+        self.assertEqual([name for name, _ in failures], ["action-pins-sha-property"])
+        self.assertIn("quoted scalar", failures[0][1])
+
 
 def _run_main(*argv):
     """Call `fuzz.main(argv)`; return (exit code, stdout, stderr)."""
@@ -335,6 +366,59 @@ class TestPinRewrite(unittest.TestCase):
         self.assertEqual(count, 0)
         self.assertIn("docker://alpine:3", pinned)
         self.assertIn("# uses: x/y@v1", pinned)
+
+    def test_space_before_colon_and_block_lead_marks_are_rewritten(self):
+        text = "uses : a/b@v1\n: uses: c/d@v2\n- : uses: e/f@v3\n"
+        pinned, count = fuzz._pin_uses_refs(text)
+        self.assertEqual(count, 3)
+        self.assertEqual(
+            pinned.splitlines(),
+            [
+                f"uses : a/b@{fuzz.PIN_SHA}",
+                f": uses: c/d@{fuzz.PIN_SHA}",
+                f"- : uses: e/f@{fuzz.PIN_SHA}",
+            ],
+        )
+
+    def test_block_scalar_and_flow_collection_lines_are_skipped(self):
+        text = (
+            "steps:\n"
+            "  - run: |\n"
+            "      uses: a/b@v1\n"
+            "  - uses: c/d@v2\n"
+            "  - {\n"
+            "      uses: e/f@v3\n"
+            "    }\n"
+        )
+        pinned, count = fuzz._pin_uses_refs(text)
+        self.assertEqual(count, 1)
+        self.assertIn("      uses: a/b@v1", pinned)
+        self.assertIn(f"  - uses: c/d@{fuzz.PIN_SHA}", pinned)
+        self.assertIn("      uses: e/f@v3", pinned)
+
+    def test_fail_closed_uses_spellings_are_left_untouched(self):
+        text = (
+            "uses: |a/b@v1\n"
+            "uses: >a/b@v1\n"
+            "uses: !tag a/b@v1\n"
+            "uses: *alias@v1\n"
+            "uses: &anchor a/b@v1\n"
+            'uses: "a/b@v1\n'
+            'uses: "a/b\\x40v1"\n'
+            '"uses": a/b@v1\n'
+            "? uses: a/b@v1\n"
+            "&a uses: a/b@v1\n"
+            "uses:   # comment\n"
+        )
+        pinned, count = fuzz._pin_uses_refs(text)
+        self.assertEqual(count, 0)
+        self.assertEqual(pinned.splitlines(), text.splitlines())
+
+    def test_quoted_values_starting_with_yaml_indicators_keep_quotes(self):
+        text = "uses: \"!a/b@v1\"\nuses: \"'c/d@v2'\"\nuses: \"#e/f@v3\"\n"
+        pinned, count = fuzz._pin_uses_refs(text)
+        self.assertEqual(count, 3)
+        self.assertEqual(fuzz.pins_mod.check_lines(pinned.splitlines()), [])
 
 
 if __name__ == "__main__":

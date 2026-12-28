@@ -14,13 +14,17 @@ find_unreadable_triggers and scan_workflow_text), asserting two oracles:
 (a) the reader raises no exception other than a documented one
     (DOCUMENTED_EXCEPTIONS -- today only UnicodeDecodeError, for input that is
     not valid UTF-8); anything else is a crash.
-(b) replacing every `uses:` ref with a fixed 40-hex SHA leaves no action-pins
-    violation, so pinning never creates one. The check runs in a directory
-    with no `actions.lock`, so no lockfile entry can mask a checker that
-    rejects a valid pin. The corpus workflows use tag refs (`@v7.0.1`) that
-    their lockfile allows; the rewrite swaps those for SHAs, so the property
-    holds only if the SHA form passes on its own. Only an unpinned
-    `docker://` image is exempt: the rewrite does not touch it.
+(b) replacing every readable `uses:` ref with a fixed 40-hex SHA leaves no
+    pinning violation and introduces no new unreadable-spelling violation, so
+    pinning never creates one. The check runs in a directory with no
+    `actions.lock`, so no lockfile entry can mask a checker that rejects a
+    valid pin. The corpus workflows use tag refs (`@v7.0.1`) that their
+    lockfile allows; the rewrite swaps those for SHAs, so the property holds
+    only if the SHA form passes on its own. An unpinned `docker://` image is
+    exempt because the rewrite does not touch it, and pre-existing fail-closed
+    unreadable-spelling violations (such as unclosed quoted keys, block
+    scalars, flow mappings, or YAML tags) are preserved unchanged because the
+    rewrite leaves unreadable spellings alone.
 
 Mutants are bytes. Besides character edits they carry NUL bytes, lone CR and
 CRLF, and invalid UTF-8, which the file readers meet as UnicodeDecodeError.
@@ -44,6 +48,7 @@ import re
 import sys
 import tempfile
 import traceback
+from collections import Counter
 from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -54,10 +59,8 @@ CORPUS_DIRS = (ROOT / ".github/workflows", ROOT / "project-starter/.github/workf
 # Everything else (AttributeError, IndexError, ValueError, ...) is a crash.
 DOCUMENTED_EXCEPTIONS = (UnicodeDecodeError,)
 
-# A fixed 40-hex SHA used to pin every `uses:` ref for oracle (b).
+# A fixed 40-hex SHA used to pin every readable `uses:` ref for oracle (b).
 PIN_SHA = "0" * 40
-# A `uses:` line as the action-pins checker reads it, split into key and value.
-USES_LINE_RE = re.compile(r"^(?P<head>\s*(?:-\s+)?uses:\s*)(?P<value>.+?)\s*$")
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 
 # Characters worth inserting: YAML structure, quotes, comments and plain text.
@@ -81,6 +84,11 @@ permissions_mod = _load_module("fuzz_permissions", "check-workflow-permissions.p
 pins_mod = _load_module("fuzz_pins", "check-workflow-action-pins.py")
 filters_mod = _load_module("fuzz_filters", "check-workflow-path-filters.py")
 installs_mod = _load_module("fuzz_installs", "check-job-installs.py")
+
+# Suffix shared by every fail-closed unreadable-spelling violation in pins_mod.
+UNREADABLE_SUFFIX = pins_mod._unreadable_uses("")
+# YAML indicators that cannot start an unquoted plain `uses:` value safely.
+_YAML_LEADING_INDICATORS = "!>|*&\"'#"
 
 
 def load_corpus(directories=CORPUS_DIRS):
@@ -155,37 +163,94 @@ def mutate_bytes(rng, data):
     return mutant
 
 
-def _pin_uses_refs(text):
-    """Return (`text` with every `uses:` ref replaced by PIN_SHA, rewrite count).
+def _split_readable_uses_value(line, raw_value):
+    """Return `(prefix, value, quote_char)` if `raw_value` is a rewritable `uses:` ref."""
+    value = pins_mod._strip_inline_comment(raw_value).strip()
+    if not value or value[0] in "!>|*&":
+        return None
+    quote_char = ""
+    if value[0] in "\"'":
+        if len(value) < 2 or value[-1] != value[0]:
+            return None
+        if value[0] == '"' and "\\" in value:
+            return None
+        quote_char = value[0]
+        value = value[1:-1]
+    if value.strip().startswith("docker://") or "@" not in value:
+        return None
+    head = line[: len(line) - len(raw_value)]
+    leading_ws = raw_value[: len(raw_value) - len(raw_value.lstrip())]
+    return head + leading_ws, value, quote_char
 
-    The count is the number of refs that were not a SHA already. Comment lines
-    and values without `@` (relative paths) are left alone, and so is a
-    `docker://` image, which pins with a sha256 digest and not a commit SHA.
+
+def _advance_and_extract_uses(line, state):
+    """Follow `pins_mod.check_line` state across `line`; return readable `uses:` parts."""
+    if state.block_indent is not None:
+        if not line.strip() or pins_mod._indent(line) > state.block_indent:
+            return None
+        state.block_indent = None
+    if state.depth > 0:
+        pins_mod._scan_flow(line, state)
+        return None
+    if line.lstrip().startswith("#"):
+        return None
+
+    result = None
+    lead = pins_mod.BLOCK_LEAD_RE.match(line)
+    rest = line[lead.end() :]
+    marks = lead.group("marks")
+    early_return = "?" in marks and (not rest.strip() or rest.lstrip().startswith("#"))
+    if not early_return:
+        try:
+            key = pins_mod._read_uses_key(rest, explicit="?" in marks)
+        except pins_mod._UnreadableKey:
+            early_return = True
+        else:
+            if key is not None:
+                early_return = True
+                has_properties, quoted, raw_value = key
+                if "?" not in marks and not quoted and not has_properties:
+                    result = _split_readable_uses_value(line, raw_value)
+    if not early_return:
+        flow = pins_mod.FLOW_START_RE.match(line)
+        if flow is not None:
+            state.depth = 1
+            state.expect_key = True
+            pins_mod._scan_flow(line[flow.end() + 1 :], state)
+
+    scalar = pins_mod.BLOCK_SCALAR_START_RE.fullmatch(line) if state.depth == 0 else None
+    if scalar is not None:
+        lead_scalar = scalar.group("lead")
+        state.block_indent = (
+            len(lead_scalar) if scalar.group("key") else len(lead_scalar.rstrip()) - 1
+        )
+    return result
+
+
+def _pin_uses_refs(text):
+    """Return (`text` with every readable `uses:` ref replaced by PIN_SHA, rewrite count).
+
+    The count is the number of refs that were not a SHA already. Comment lines,
+    block scalars, flow collections, fail-closed unreadable spellings, and
+    values without `@` (relative paths) are left alone, and so is a `docker://`
+    image, which pins with a sha256 digest and not a commit SHA.
     """
     pinned = []
     rewritten = 0
+    state = pins_mod._LineState()
     for line in text.splitlines():
-        match = None if line.lstrip().startswith("#") else USES_LINE_RE.match(line)
-        if match is None:
+        parts = _advance_and_extract_uses(line, state)
+        if parts is None:
             pinned.append(line)
             continue
-        value = match.group("value")
-        if value.lstrip().startswith("#"):
-            pinned.append(line)
-            continue
-        hash_index = value.find(" #")
-        if hash_index != -1:
-            value = value[:hash_index]
-        value = value.strip()
-        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
-            value = value[1:-1]
-        if value.strip().startswith("docker://") or "@" not in value:
-            pinned.append(line)
-            continue
+        prefix, value, quote_char = parts
         name, _, ref = value.partition("@")
         if not SHA_RE.match(ref):
             rewritten += 1
-        pinned.append(match.group("head") + name + "@" + PIN_SHA)
+        pinned_value = f"{name}@{PIN_SHA}"
+        if quote_char and name.lstrip()[:1] in _YAML_LEADING_INDICATORS:
+            pinned_value = f"{quote_char}{pinned_value}{quote_char}"
+        pinned.append(prefix + pinned_value)
     return "\n".join(pinned), rewritten
 
 
@@ -211,6 +276,10 @@ def _format_error(error):
 
 def _is_unpinned_docker(violation):
     return violation.startswith("uses reference `docker://")
+
+
+def _is_unreadable_spelling(violation):
+    return violation.endswith(UNREADABLE_SUFFIX)
 
 
 def check_mutant(sandbox, filename, data, stats=None):
@@ -241,7 +310,7 @@ def check_mutant(sandbox, filename, data, stats=None):
             lambda: installs_mod.scan_workflow_text(data.decode("utf-8"), "<fuzz-input>"),
         ),
     ]
-    readable = False
+    pre_violations = None
     for name, func in calls:
         result, error = _attempt(func)
         if error is not None:
@@ -249,10 +318,12 @@ def check_mutant(sandbox, filename, data, stats=None):
         elif name == "check-workflow-action-pins.check_file" and result is not None:
             # A None result means a documented exception: the input is
             # unreadable, so the SHA-pinning property does not apply to it.
-            readable = True
-    if readable:
-        # Oracle (b) runs on every readable mutant, passing or not: whatever
-        # mutable refs the mutant holds, pinning them must leave no violation.
+            pre_violations = result
+    if pre_violations is not None:
+        # Oracle (b) runs on every UTF-8-readable mutant, passing or not:
+        # pinning every readable `uses:` ref must leave no pinning violation
+        # (other than unpinned `docker://`) and must neither introduce nor
+        # alter fail-closed unreadable-spelling violations.
         pinned_text, rewritten = _pin_uses_refs(data.decode("utf-8"))
         path.write_text(pinned_text, encoding="utf-8", newline="\n")
         result, error = _attempt(lambda: pins_mod.check_file(path))
@@ -263,15 +334,30 @@ def check_mutant(sandbox, filename, data, stats=None):
         if error is not None:
             failures.append(("action-pins-sha-property", _format_error(error)))
         else:
-            remaining = [v for v in result or [] if not _is_unpinned_docker(v)]
-            if remaining:
-                failures.append(
-                    (
-                        "action-pins-sha-property",
+            post_violations = result or []
+            pre_unreadable = Counter(v for v in pre_violations if _is_unreadable_spelling(v))
+            post_unreadable = Counter(v for v in post_violations if _is_unreadable_spelling(v))
+            unexpected_unreadable = list((post_unreadable - pre_unreadable).elements())
+            dropped_unreadable = list((pre_unreadable - post_unreadable).elements())
+            remaining_pinning = [
+                v
+                for v in post_violations
+                if not _is_unreadable_spelling(v) and not _is_unpinned_docker(v)
+            ]
+            remaining = remaining_pinning + unexpected_unreadable
+            if remaining or dropped_unreadable:
+                details = []
+                if remaining:
+                    details.append(
                         "pinning every uses: ref to a 40-hex SHA left violations: "
-                        + "; ".join(remaining),
+                        + "; ".join(remaining)
                     )
-                )
+                if dropped_unreadable:
+                    details.append(
+                        "pinning altered pre-existing unreadable-spelling violations: "
+                        + "; ".join(dropped_unreadable)
+                    )
+                failures.append(("action-pins-sha-property", "; ".join(details)))
     return failures
 
 
