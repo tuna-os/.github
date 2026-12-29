@@ -258,6 +258,34 @@ class TestCiContract(unittest.TestCase):
         self.assertNotIn(
             "via-caller: called.yml is not reachable from any active trigger", violations)
 
+    def _reachable_via_workflows_dir_ref(self, gate_workflow):
+        self.write("called.yml", "on: workflow_call\n")
+        self.write("caller.yml",
+                   "on: push\n"
+                   "jobs:\n"
+                   "  build:\n"
+                   "    uses: ./.github/workflows/called.yml\n")
+        criteria = (
+            "criteria:\n"
+            "  - id: via-path\n"
+            "    freshness_sla_days: 7\n"
+            "    enforcement: advisory\n"
+            "    asserted_by: \"called.yml gate\"\n"
+            "    gates:\n"
+            f"      - workflow: {gate_workflow}\n"
+        )
+        violations, _ = self.run_contract(criteria)
+        return violations
+
+    def test_reachable_via_workflows_dir_caller_by_basename(self):
+        violations = self._reachable_via_workflows_dir_ref("called.yml")
+        self.assertEqual(violations, [])
+
+    def test_reachable_via_workflows_dir_caller_by_path(self):
+        # self.workflows is a tmp path, not the literal `.github/workflows`.
+        violations = self._reachable_via_workflows_dir_ref(".github/workflows/called.yml")
+        self.assertEqual(violations, [])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
