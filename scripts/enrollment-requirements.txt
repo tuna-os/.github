@@ -1,0 +1,17 @@
+# Installed with --require-hashes by .github/workflows/enrollment-prototype-test.yml.
+# Hashes are PyPI's for the pure-Python wheels and the cp315 manylinux x86_64
+# wheels (PyYAML, rpds-py), which the Python 3.15 runner uses. Direct
+# requirements: jsonschema 4.x and PyYAML 6.x; the rest are their transitive
+# dependencies. To bump, regenerate every hash together.
+attrs==26.1.0 \
+    --hash=sha256:c647aa4a12dfbad9333ca4e71fe62ddc36f4e63b2d260a37a8b83d2f043ac309
+jsonschema==4.26.0 \
+    --hash=sha256:d489f15263b8d200f8387e64b4c3a75f06629559fb73deb8fdfb525f2dab50ce
+jsonschema-specifications==2025.9.1 \
+    --hash=sha256:98802fee3a11ee76ecaca44429fda8a41bff98b00a0f2838151b113f210cc6fe
+pyyaml==6.0.5 \
+    --hash=sha256:0ad91b16a4731b59f48a9cf700b05bd47d4d32f12a86ea239c31e7154c435fc6
+referencing==0.37.0 \
+    --hash=sha256:381329a9f99628c9069361716891d34ad94af76e461dcb0335825aecc7692231
+rpds-py==2026.12.2 \
+    --hash=sha256:d733bc4c788eeaec4b7a6b01db794331d929340f5aafc6f3b76a1a036d88b483

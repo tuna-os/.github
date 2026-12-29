@@ -7,6 +7,7 @@ on:
       - 'organization/**'
       - 'ROADMAP-INDEX.md'
       - 'scripts/enrollment-report.py'
+      - 'scripts/enrollment-requirements.txt'
       - 'scripts/test_enrollment_report.py'
       - 'scripts/check-workflow-permissions.py'
       - 'scripts/test_check_workflow_permissions.py'
@@ -39,7 +40,9 @@ jobs:
         with:
           python-version: '3.15'
       - name: Install validator dependencies
-        run: python -m pip install 'jsonschema>=4,<5' 'PyYAML>=6,<7'
+        run: |
+          python -m pip install --disable-pip-version-check --only-binary :all: \
+            --require-hashes -r scripts/enrollment-requirements.txt
       - name: Run complete affected test modules
         run: |
           python -m unittest scripts.test_enrollment_report scripts.test_check_workflow_permissions

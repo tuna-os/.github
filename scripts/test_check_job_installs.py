@@ -1084,6 +1084,27 @@ class TestRepositoryWorkflows(unittest.TestCase):
             self.assertIn("--require-hashes", line)
 
 
+    def test_pip_installs_in_issue_529_workflows_are_hash_locked(self):
+        workflows = SCRIPT_DIR.parent / ".github" / "workflows"
+        for name in ("publish-flatpak.yml", "enrollment-prototype-test.yml"):
+            path = workflows / name
+            findings = check.scan_workflow_text(
+                path.read_text(encoding="utf-8"), str(path)
+            )
+            self.assertEqual(findings, [], name)
+
+    def test_enrollment_requirements_pin_every_package_with_a_hash(self):
+        path = SCRIPT_DIR / "enrollment-requirements.txt"
+        text = path.read_text(encoding="utf-8").replace("\\\n", " ")
+        requirements = [
+            line
+            for line in text.splitlines()
+            if line.strip() and not line.lstrip().startswith("#")
+        ]
+        self.assertTrue(requirements)
+        for line in requirements:
+            self.assertRegex(line, r"^[A-Za-z0-9._-]+==\S+ +--hash=sha256:[0-9a-f]{64}$")
+
 class TestMain(unittest.TestCase):
     def test_report_only_prints_findings_but_exits_successfully(self):
         with tempfile.TemporaryDirectory() as directory:
