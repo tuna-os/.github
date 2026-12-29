@@ -3,7 +3,13 @@
 import importlib.util
 import io
 import json
+import os
+import re
+import stat
+import subprocess
+import sys
 import tempfile
+import textwrap
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -1082,6 +1088,109 @@ class TestRepositoryWorkflows(unittest.TestCase):
         self.assertTrue(installs)
         for line in installs:
             self.assertIn("--require-hashes", line)
+
+    def test_pip_installs_in_issue_529_workflows_are_hash_locked(self):
+        workflows = SCRIPT_DIR.parent / ".github" / "workflows"
+        for name in ("publish-flatpak.yml", "enrollment-prototype-test.yml"):
+            path = workflows / name
+            findings = check.scan_workflow_text(
+                path.read_text(encoding="utf-8"), str(path)
+            )
+            self.assertEqual(findings, [], name)
+
+    def test_enrollment_requirements_pin_every_package_with_a_hash(self):
+        path = SCRIPT_DIR / "enrollment-requirements.txt"
+        text = path.read_text(encoding="utf-8").replace("\\\n", " ")
+        requirements = [
+            line
+            for line in text.splitlines()
+            if line.strip() and not line.lstrip().startswith("#")
+        ]
+        self.assertTrue(requirements)
+        for line in requirements:
+            self.assertRegex(line, r"^[A-Za-z0-9._-]+==\S+ +--hash=sha256:[0-9a-f]{64}$")
+
+    def test_publish_flatpak_generate_cargo_sources_guards_python_floor(self):
+        workflow = SCRIPT_DIR.parent / ".github" / "workflows" / "publish-flatpak.yml"
+        text = workflow.read_text(encoding="utf-8")
+        step_marker = "      - name: Generate offline cargo sources\n"
+        self.assertIn(step_marker, text)
+        step_text = text.split(step_marker, 1)[1].split("\n      - name: ", 1)[0]
+        run_blocks = list(check._run_blocks(step_text))
+        self.assertEqual(len(run_blocks), 1)
+        script = textwrap.dedent(run_blocks[0][1])
+
+        def run_with_python(major: int, minor: int):
+            with tempfile.TemporaryDirectory() as directory:
+                bin_dir = Path(directory) / "bin"
+                bin_dir.mkdir()
+                marker = Path(directory) / "pip_called"
+                python_stub = bin_dir / "python3"
+                python_stub.write_text(
+                    f"#!{sys.executable}\n"
+                    "import collections, sys\n"
+                    "VersionInfo = collections.namedtuple(\n"
+                    "    'version_info', 'major minor micro releaselevel serial'\n"
+                    ")\n"
+                    f"sys.version_info = VersionInfo({major}, {minor}, 0, 'final', 0)\n"
+                    "if len(sys.argv) >= 3 and sys.argv[1] == '-c':\n"
+                    "    exec(compile(sys.argv[2], '<inline>', 'exec'), {'__name__': '__main__'})\n"
+                    "else:\n"
+                    "    sys.exit(98)\n",
+                    encoding="utf-8",
+                )
+                python_stub.chmod(python_stub.stat().st_mode | stat.S_IXUSR)
+                pip_stub = bin_dir / "pip3"
+                pip_stub.write_text(
+                    f"#!/bin/sh\ntouch {marker}\nexit 42\n",
+                    encoding="utf-8",
+                )
+                pip_stub.chmod(pip_stub.stat().st_mode | stat.S_IXUSR)
+                env = {
+                    **os.environ,
+                    "PATH": f"{bin_dir}:{os.environ.get('PATH', '')}",
+                    "CARGO_LOCK_PATH": "Cargo.lock",
+                    "CARGO_SOURCES_OUTPUT": "build-aux/cargo-sources.json",
+                }
+                result = subprocess.run(
+                    ["bash", "-c", script],
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                )
+                return result, marker.exists()
+
+        old_result, old_pip_called = run_with_python(3, 10)
+        self.assertEqual(old_result.returncode, 1, old_result.stdout + old_result.stderr)
+        self.assertFalse(old_pip_called)
+        combined = old_result.stdout + old_result.stderr
+        self.assertIn("Python >= 3.11", combined)
+        self.assertIn("3.10", combined)
+
+        ok_result, ok_pip_called = run_with_python(3, 11)
+        self.assertTrue(ok_pip_called, ok_result.stdout + ok_result.stderr)
+        self.assertEqual(ok_result.returncode, 42)
+
+    def test_publish_flatpak_docs_document_python_floor(self):
+        docs = (SCRIPT_DIR.parent / "docs" / "WORKFLOWS.md").read_text(encoding="utf-8")
+        section = docs.split("### publish-flatpak.yml\n", 1)[1].split("\n**Secrets.**", 1)[0]
+        for input_name in ("flatpak-builder-image", "generate-cargo-sources"):
+            match = re.search(rf"^\| `{re.escape(input_name)}` \|.*$", section, re.M)
+            self.assertIsNotNone(match, f"missing {input_name} row in docs/WORKFLOWS.md")
+            self.assertIn("Python >= 3.11", match.group(0), input_name)
+
+        workflow = (
+            SCRIPT_DIR.parent / ".github" / "workflows" / "publish-flatpak.yml"
+        ).read_text(encoding="utf-8")
+        inputs_block = workflow.split("\npermissions:", 1)[0]
+        for input_name in ("flatpak-builder-image", "generate-cargo-sources"):
+            match = re.search(
+                rf"^      {re.escape(input_name)}:\n(?P<body>(?:        .*\n)*)",
+                inputs_block,
+                re.M,
+            )
+            self.assertIsNotNone(match, f"missing {input_name} input in publish-flatpak.yml")
+            self.assertIn("Python >= 3.11", match.group("body"), input_name)
 
 
 class TestMain(unittest.TestCase):
