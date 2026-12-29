@@ -52,20 +52,41 @@ def manifest_baseline(repo, base_candidates):
     neither exists.
     """
     head = revision(repo, "HEAD")
-    for candidate in base_candidates:
-        if revision(repo, candidate) is None:
-            continue
-        merge_base = git(repo, "merge-base", "HEAD", candidate).stdout.strip()
+    base = base_branch(repo, base_candidates)
+    if base is not None:
+        merge_base = git(repo, "merge-base", "HEAD", base).stdout.strip()
         if merge_base and merge_base != head:
             return merge_base
-        break
     return revision(repo, "HEAD^1")
 
 
+def base_branch(repo, base_candidates):
+    """Return the first base-branch candidate that exists, or None."""
+    for candidate in base_candidates:
+        if revision(repo, candidate) is not None:
+            return candidate
+    return None
+
+
 def pinned_ref_problems(repo, ref, base_candidates):
-    """List the reasons the pinned tool-manifest ref is wrong; empty when fine."""
+    """List the reasons the pinned tool-manifest ref is wrong; empty when fine.
+
+    The ref must be an ancestor of HEAD and of the base branch. In PR CI, HEAD
+    is a merge commit that contains every commit on the PR branch, so the HEAD
+    check alone accepts a pin on a PR-branch commit. A squash merge orphans
+    that commit, and the push to main then fails.
+    """
     if git(repo, "merge-base", "--is-ancestor", ref, "HEAD").returncode != 0:
         return [f"pinned ref {ref} is not an ancestor of HEAD"]
+    base = base_branch(repo, base_candidates)
+    if (
+        base is not None
+        and git(repo, "merge-base", "--is-ancestor", ref, base).returncode != 0
+    ):
+        return [
+            f"pinned ref {ref} is not on the base branch {base}; "
+            "update ref: to a commit on main"
+        ]
     baseline = manifest_baseline(repo, base_candidates)
     if baseline is None:
         return []
@@ -173,6 +194,35 @@ class DeclaredChecksTests(unittest.TestCase):
             problems = pinned_ref_problems(temp, pin, ["main"])
             self.assertEqual(len(problems), 1)
             self.assertIn("lags the locked manifest", problems[0])
+
+    def test_pinned_ref_check_rejects_ref_only_on_pr_branch(self):
+        # In PR CI, HEAD is a merge commit of the PR branch into the base, so a
+        # pin on a PR-branch commit is an ancestor of HEAD. After a squash merge
+        # that commit is orphaned, so it must be rejected here already.
+        with tempfile.TemporaryDirectory() as temp:
+            init_repo(temp)
+            commit(temp, {TOOLS_DIR + "package.json": "v1"}, "manifest v1")
+            git(temp, "switch", "-q", "-c", "pr", check=True)
+            side = commit(temp, {"side.txt": "x"}, "pr commit")
+            git(temp, "switch", "-q", "main", check=True)
+            commit(temp, {"unrelated.txt": "x"}, "main moves on")
+            git(temp, "branch", "base", check=True)
+            git(temp, "merge", "-q", "--no-ff", "-m", "merge pr", "pr", check=True)
+            problems = pinned_ref_problems(temp, side, ["base"])
+            self.assertEqual(len(problems), 1)
+            self.assertIn("not on the base branch", problems[0])
+
+    def test_pinned_ref_check_accepts_ref_on_base_with_merge_head(self):
+        with tempfile.TemporaryDirectory() as temp:
+            init_repo(temp)
+            pin = commit(temp, {TOOLS_DIR + "package.json": "v1"}, "manifest v1")
+            git(temp, "switch", "-q", "-c", "pr", check=True)
+            commit(temp, {"side.txt": "x"}, "pr commit")
+            git(temp, "switch", "-q", "main", check=True)
+            commit(temp, {"unrelated.txt": "x"}, "main moves on")
+            git(temp, "branch", "base", check=True)
+            git(temp, "merge", "-q", "--no-ff", "-m", "merge pr", "pr", check=True)
+            self.assertEqual(pinned_ref_problems(temp, pin, ["base"]), [])
 
     def test_pinned_ref_check_rejects_ref_outside_head_history(self):
         with tempfile.TemporaryDirectory() as temp:
