@@ -7,11 +7,15 @@ process cleanup isolation.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import importlib.util
 import os
 import shutil
+import signal
+import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -374,6 +378,16 @@ class XWindowQueryTests(unittest.TestCase):
 
 
 class DisplayAndProcessTests(unittest.TestCase):
+    def setUp(self):
+        # Cleanup tests use made-up PIDs: keep them off real process groups.
+        for target, name, value in (
+            (capture, "get_group_members", set()),
+            (os, "killpg", None),
+        ):
+            patcher = patch.object(target, name, return_value=value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
     def test_pick_display_skips_displays_with_a_lock_or_socket(self):
         taken = {"/tmp/.X97-lock", "/tmp/.X11-unix/X98"}
         with patch.object(Path, "exists", lambda self: str(self) in taken):
@@ -484,6 +498,79 @@ class DisplayAndProcessTests(unittest.TestCase):
         ):
             result = capture.cleanup_owned_processes(None, app)
         self.assertEqual(result["status"], "success")
+
+
+class ExitedWrapperTests(unittest.TestCase):
+    """Real processes: a launcher that backgrounds the app and exits (#536)."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        self.pidfile = self.tmp / "child.pid"
+        self.wrapper = ["sh", "-c", f"sleep 30 >/dev/null 2>&1 & echo $! > {self.pidfile}"]
+        self.addCleanup(self.kill_child)
+
+    def kill_child(self):
+        if self.pidfile.exists():
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(int(self.pidfile.read_text()), signal.SIGKILL)
+
+    def test_cleanup_terminates_the_child_of_an_exited_wrapper(self):
+        app = subprocess.Popen(self.wrapper, start_new_session=True)
+        app.wait(timeout=10)
+        child = int(self.pidfile.read_text())
+        self.assertTrue(capture.is_pid_alive(child))
+        self.assertIn(child, capture.get_app_pids(app.pid))
+        result = capture.cleanup_owned_processes(None, app)
+        self.assertFalse(capture.is_pid_alive(child))
+        self.assertIn(child, result["owned_pids"])
+        self.assertEqual(result["status"], "success")
+
+    def test_capture_follows_the_child_of_an_exited_wrapper(self):
+        """Window discovery, readiness and settle all outlive the launcher."""
+        tools = {
+            "Xvfb": 'lock="/tmp/.X${1#:}-lock"; echo $$ > "$lock"\n'
+            """trap 'rm -f "$lock"; exit 0' TERM; while :; do sleep 0.1; done""",
+            "xdpyinfo": "exit 0",
+            "xwininfo": "exit 0",
+            "xdotool": "echo 1",
+            # The window is identified by the child's PID alone.
+            "xprop": f'[ "$3" = _NET_WM_PID ] && echo "PID = $(cat {self.pidfile})"',
+            "import": 'echo frame > "$3"',
+            "identify": "echo PNG 10x10 100",
+        }
+        for name, body in tools.items():
+            tool = self.tmp / name
+            tool.write_text(f"#!/bin/sh\n{body}\n")
+            tool.chmod(0o755)
+        req = capture.parse_arguments(
+            [f"--out-dir={self.tmp}", "--name=shot", "--settle=0.1", "--deadline=5",
+             "--readiness-predicate=true", "--", *self.wrapper]
+        )
+        path = f"{self.tmp}{os.pathsep}{os.environ['PATH']}"
+        real_list = capture.list_visible_windows
+
+        def list_after_wrapper_exit(display):
+            time.sleep(0.3)
+            return real_list(display)
+
+        with (
+            patch.dict(os.environ, {"PATH": path, "GITHUB_OUTPUT": ""}),
+            patch.object(capture, "list_visible_windows", list_after_wrapper_exit),
+        ):
+            code, receipt = capture.execute_capture(req)
+        self.assertIsNone(receipt["diagnostics"]["error_message"])
+        self.assertEqual(code, 0)
+        self.assertEqual(receipt["cleanup"]["status"], "success")
+        self.assertFalse(capture.is_pid_alive(int(self.pidfile.read_text())))
+
+    def test_is_pid_alive_treats_a_zombie_as_dead(self):
+        # A container's PID 1 may never reap an orphan that cleanup killed.
+        proc = subprocess.Popen(["true"])
+        self.addCleanup(proc.wait)
+        os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOWAIT)
+        self.assertFalse(capture.is_pid_alive(proc.pid))
 
 
 if __name__ == "__main__":

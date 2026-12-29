@@ -148,9 +148,32 @@ def is_pid_alive(pid: int) -> bool:
         return False
     try:
         os.kill(pid, 0)
-        return True
     except OSError:
         return False
+    # A zombie has exited; an orphan's may linger if PID 1 does not reap it.
+    stat = read_proc_stat(pid)
+    return stat is None or stat[0] != "Z"
+
+
+def read_proc_stat(pid: int) -> tuple[str, int] | None:
+    """Return (state, process group ID) from /proc, or None if unreadable."""
+    try:
+        text = Path(f"/proc/{pid}/stat").read_text(errors="replace")
+        # The command name may contain spaces or ')'; fields follow the last ')'.
+        fields = text.rsplit(")", 1)[1].split()
+        return fields[0], int(fields[2])
+    except (OSError, IndexError, ValueError):
+        return None
+
+
+def get_group_members(pgid: int) -> set[int]:
+    """Find live PIDs in a process group, including reparented ones."""
+    members: set[int] = set()
+    for entry in Path("/proc").glob("[0-9]*"):
+        stat = read_proc_stat(int(entry.name))
+        if stat and stat[0] != "Z" and stat[1] == pgid:
+            members.add(int(entry.name))
+    return members
 
 
 def get_descendants(pid: int) -> set[int]:
@@ -186,6 +209,15 @@ def get_descendants(pid: int) -> set[int]:
                                     descendants.add(child)
                                     queue.append(child)
     return descendants
+
+
+def get_app_pids(app_pid: int) -> set[int]:
+    """PIDs the app owns besides its launcher: descendants and group members.
+
+    The app leads its own process group, which still holds the children of a
+    launcher that has exited.
+    """
+    return (get_descendants(app_pid) | get_group_members(app_pid)) - {app_pid}
 
 
 def get_window_properties(wid: str, display: str) -> dict[str, Any]:
@@ -330,11 +362,17 @@ def cleanup_owned_processes(
         owned_pids.add(xvfb_proc.pid)
     if app_proc and app_proc.pid:
         owned_pids.add(app_proc.pid)
-        owned_pids.update(get_descendants(app_proc.pid))
+        owned_pids.update(get_app_pids(app_proc.pid))
 
-    # Send SIGTERM to owned process groups
+    def survivors() -> list[int]:
+        # Rescan: the app's group can gain members while it shuts down.
+        if app_proc and app_proc.pid:
+            owned_pids.update(get_group_members(app_proc.pid))
+        return [p for p in owned_pids if is_pid_alive(p)]
+
+    # Send SIGTERM to owned process groups. The app's group can outlive its leader.
     for proc in (app_proc, xvfb_proc):
-        if proc and proc.poll() is None:
+        if proc and (proc is app_proc or proc.poll() is None):
             try:
                 os.killpg(proc.pid, signal.SIGTERM)
             except ProcessLookupError:
@@ -349,23 +387,22 @@ def cleanup_owned_processes(
         for proc in (app_proc, xvfb_proc):
             if proc:
                 proc.poll()
-        alive = [p for p in owned_pids if is_pid_alive(p)]
-        if not alive:
+        if not survivors():
             break
         time.sleep(0.1)
 
     # Force SIGKILL if any owned PIDs survive
-    alive = [p for p in owned_pids if is_pid_alive(p)]
+    alive = survivors()
     if alive:
         for proc in (app_proc, xvfb_proc):
-            if proc and proc.poll() is None:
+            if proc and (proc is app_proc or proc.poll() is None):
                 with contextlib.suppress(Exception):
                     os.killpg(proc.pid, signal.SIGKILL)
         for p in alive:
             with contextlib.suppress(Exception):
                 os.kill(p, signal.SIGKILL)
         time.sleep(0.2)
-        still_alive = [p for p in owned_pids if is_pid_alive(p)]
+        still_alive = survivors()
         if still_alive:
             cleanup_status = "failed"
             cleanup_details = f"Failed to terminate owned PIDs: {still_alive}"
@@ -623,13 +660,12 @@ def execute_capture(req: dict[str, Any]) -> tuple[int, dict[str, Any]]:  # noqa:
         while time.monotonic() < overall_deadline:
             # Detect premature exit
             if app_proc.poll() is not None:
-                descendants = get_descendants(app_proc.pid)
-                if not any(is_pid_alive(p) for p in descendants):
+                if not any(is_pid_alive(p) for p in get_app_pids(app_proc.pid)):
                     raise AppPrematureExitError(
                         f"App exited before showing a window (exit code {app_proc.returncode})"
                     )
 
-            descendant_pids = get_descendants(app_proc.pid)
+            descendant_pids = get_app_pids(app_proc.pid)
             visible_wids = list_visible_windows(display_num)
 
             for wid in visible_wids:
@@ -682,7 +718,7 @@ def execute_capture(req: dict[str, Any]) -> tuple[int, dict[str, Any]]:  # noqa:
             pred_passed = False
             while time.monotonic() < overall_deadline:
                 if app_proc.poll() is not None and not any(
-                    is_pid_alive(p) for p in get_descendants(app_proc.pid)
+                    is_pid_alive(p) for p in get_app_pids(app_proc.pid)
                 ):
                     raise AppPrematureExitError("App exited during readiness wait")
                 if not is_window_valid(matching_wid, display_num):
@@ -723,8 +759,7 @@ def execute_capture(req: dict[str, Any]) -> tuple[int, dict[str, Any]]:  # noqa:
 
         # Late crash check after settle
         if app_proc.poll() is not None:
-            descendants = get_descendants(app_proc.pid)
-            if not any(is_pid_alive(p) for p in descendants):
+            if not any(is_pid_alive(p) for p in get_app_pids(app_proc.pid)):
                 raise AppLateCrashError(
                     f"App process exited during settle wait (code {app_proc.returncode})"
                 )
