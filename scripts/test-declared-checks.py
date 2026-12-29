@@ -7,6 +7,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import unittest
 from contextlib import chdir, redirect_stderr, redirect_stdout
@@ -183,7 +184,7 @@ class DeclaredChecksTests(unittest.TestCase):
             self.skipTest("no .git directory; pinned ref history not checked")
         if git(ROOT, "rev-parse", "--is-shallow-repository").stdout.strip() != "false":
             self.skipTest("shallow clone; pinned ref history not checked")
-        with patch(f"{__name__}.base_branch", return_value=None):
+        with patch.object(sys.modules[__name__], "base_branch", return_value=None):
             env_without_ci = {k: v for k, v in os.environ.items() if k != "CI"}
             with patch.dict(os.environ, env_without_ci, clear=True):
                 with self.assertRaises(unittest.SkipTest) as skip_ctx:
