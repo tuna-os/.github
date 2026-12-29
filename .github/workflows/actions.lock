@@ -140,7 +140,7 @@ dependencies:
         repo_id: 197176365
     'tuna-os/.github@main':
         ref: 'main'
-        commit: 'sha1-8423c207ef82054d49ce8488586a5cdc2310c184'
+        commit: 'sha1-96fd093b9cd0c09b6726e48ce01a19405f8ec8b7'
         owner_id: 223733964
         repo_id: 1187761922
         uses:
