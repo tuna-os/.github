@@ -79,10 +79,12 @@ def pinned_ref_problems(repo, ref, base_candidates):
     if git(repo, "merge-base", "--is-ancestor", ref, "HEAD").returncode != 0:
         return [f"pinned ref {ref} is not an ancestor of HEAD"]
     base = base_branch(repo, base_candidates)
-    if (
-        base is not None
-        and git(repo, "merge-base", "--is-ancestor", ref, base).returncode != 0
-    ):
+    if base is None:
+        return [
+            f"no base branch found among {base_candidates}; "
+            f"cannot verify pinned ref {ref} is on base"
+        ]
+    if git(repo, "merge-base", "--is-ancestor", ref, base).returncode != 0:
         return [
             f"pinned ref {ref} is not on the base branch {base}; "
             "update ref: to a commit on main"
@@ -167,7 +169,32 @@ class DeclaredChecksTests(unittest.TestCase):
             "origin/main",
             "main",
         ]
+        if base_branch(ROOT, candidates) is None:
+            if os.environ.get("CI"):
+                self.fail(
+                    f"no base branch found among {candidates}; "
+                    f"cannot verify pinned ref {match.group(1)} is on base"
+                )
+            self.skipTest("no base branch ref found; pinned ref history not checked")
         self.assertEqual(pinned_ref_problems(ROOT, match.group(1), candidates), [])
+
+    def test_pinned_manifest_ref_tracks_main_missing_base_behavior(self):
+        if not (ROOT / ".git").exists():
+            self.skipTest("no .git directory; pinned ref history not checked")
+        if git(ROOT, "rev-parse", "--is-shallow-repository").stdout.strip() != "false":
+            self.skipTest("shallow clone; pinned ref history not checked")
+        with patch(f"{__name__}.base_branch", return_value=None):
+            env_without_ci = {k: v for k, v in os.environ.items() if k != "CI"}
+            with patch.dict(os.environ, env_without_ci, clear=True):
+                with self.assertRaises(unittest.SkipTest) as skip_ctx:
+                    self.test_pinned_manifest_ref_tracks_main()
+                self.assertEqual(
+                    str(skip_ctx.exception),
+                    "no base branch ref found; pinned ref history not checked",
+                )
+            with patch.dict(os.environ, {"CI": "true"}):
+                with self.assertRaises(AssertionError):
+                    self.test_pinned_manifest_ref_tracks_main()
 
     def test_pinned_ref_check_tolerates_pr_that_changes_manifest(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -211,6 +238,19 @@ class DeclaredChecksTests(unittest.TestCase):
             problems = pinned_ref_problems(temp, side, ["base"])
             self.assertEqual(len(problems), 1)
             self.assertIn("not on the base branch", problems[0])
+
+    def test_pinned_ref_check_rejects_missing_base(self):
+        with tempfile.TemporaryDirectory() as temp:
+            init_repo(temp)
+            commit(temp, {TOOLS_DIR + "package.json": "v1"}, "manifest v1")
+            git(temp, "switch", "-q", "-c", "pr", check=True)
+            side = commit(temp, {"side.txt": "x"}, "pr commit")
+            git(temp, "switch", "-q", "main", check=True)
+            commit(temp, {"unrelated.txt": "x"}, "main moves on")
+            git(temp, "merge", "-q", "--no-ff", "-m", "merge pr", "pr", check=True)
+            problems = pinned_ref_problems(temp, side, ["nonexistent"])
+            self.assertEqual(len(problems), 1)
+            self.assertIn("no base branch found", problems[0])
 
     def test_pinned_ref_check_accepts_ref_on_base_with_merge_head(self):
         with tempfile.TemporaryDirectory() as temp:
