@@ -15,6 +15,9 @@ DIGEST = "sha256:" + "a" * 64
 
 
 class TestCheckDirectory(unittest.TestCase):
+    def test_this_repository_has_no_unpinned_images(self):
+        self.assertEqual(check.check_directory(SCRIPT_PATH.parent.parent), [])
+
     def test_scans_required_locations_and_extra_files(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
