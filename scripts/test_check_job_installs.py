@@ -1193,6 +1193,20 @@ class TestRepositoryWorkflows(unittest.TestCase):
             self.assertIn("Python >= 3.11", match.group("body"), input_name)
 
 
+class TestCompositeActions(unittest.TestCase):
+    def test_composite_actions_scan_clean(self):
+        # find_workflow_files only covers .github/workflows, so scan actions here.
+        actions = sorted(
+            (Path(__file__).resolve().parents[1] / ".github" / "actions").glob("*/action.yml")
+        )
+        self.assertTrue(actions, "no composite actions found")
+        for path in actions:
+            with self.subTest(action=path.parent.name):
+                self.assertEqual(
+                    check.scan_workflow_text(path.read_text(encoding="utf-8"), str(path)), []
+                )
+
+
 class TestMain(unittest.TestCase):
     def test_report_only_prints_findings_but_exits_successfully(self):
         with tempfile.TemporaryDirectory() as directory:

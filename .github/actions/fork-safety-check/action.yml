@@ -29,7 +29,7 @@ runs:
 
     - name: Install dependencies
       shell: bash
-      run: python3 -m pip install pyyaml
+      run: python3 -m pip install pyyaml==6.0.5
 
     - name: Verify fork safety
       shell: bash
