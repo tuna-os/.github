@@ -56,7 +56,7 @@ jobs:
   capture-action-dnf:
     name: capture action (dnf)
     runs-on: ubuntu-latest
-    container: fedora:46
+    container: fedora:46@sha256:78bb31de333664aa76c4bf54306791cd294c0bd4fbcfc4346e2286261de544c4
     steps:
       - name: Install git first
         run: dnf -y install git
