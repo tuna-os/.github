@@ -77,6 +77,14 @@ class TestFindCallers(unittest.TestCase):
     def test_no_callers(self):
         self.assertEqual(introspector.find_callers({}), {})
 
+    def test_workflows_dir_reference_also_indexed_by_basename(self):
+        workflows = {
+            "caller.yml": {"jobs": {"build": {"uses": "./.github/workflows/called.yml"}}},
+        }
+        callers = introspector.find_callers(workflows)
+        self.assertEqual(callers.get(".github/workflows/called.yml"), {"caller.yml"})
+        self.assertEqual(callers.get("called.yml"), {"caller.yml"})
+
 
 class TestIsReachable(unittest.TestCase):
     def _workflows(self, docs):
@@ -96,6 +104,29 @@ class TestIsReachable(unittest.TestCase):
             "called.yml": "on: workflow_call\n",
         })
         self.assertTrue(introspector.is_reachable("called.yml", workflows))
+
+    def test_reachable_via_workflows_dir_reference_by_basename(self):
+        workflows = self._workflows({
+            "caller.yml": "on: push\njobs:\n  build:\n    uses: ./.github/workflows/called.yml\n",
+            "called.yml": "on: workflow_call\n",
+        })
+        self.assertTrue(introspector.is_reachable("called.yml", workflows))
+        self.assertTrue(introspector.is_reachable(".github/workflows/called.yml", workflows))
+
+    def test_reachable_with_non_cwd_workflows_dir(self):
+        with tempfile.TemporaryDirectory() as d:
+            wf_dir = Path(d) / ".github" / "workflows"
+            wf_dir.mkdir(parents=True)
+            (wf_dir / "caller.yml").write_text(
+                "on: push\njobs:\n  build:\n    uses: ./.github/workflows/called.yml\n"
+            )
+            (wf_dir / "called.yml").write_text("on: workflow_call\n")
+            (wf_dir / "orphan.yml").write_text("on: workflow_call\n")
+            workflows = introspector.load_workflows(wf_dir)
+        self.assertTrue(introspector.is_reachable("called.yml", workflows))
+        self.assertTrue(introspector.is_reachable(".github/workflows/called.yml", workflows))
+        self.assertFalse(introspector.is_reachable("orphan.yml", workflows))
+        self.assertFalse(introspector.is_reachable(".github/workflows/orphan.yml", workflows))
 
     def test_missing_workflow_unreachable(self):
         self.assertFalse(introspector.is_reachable("nope.yml", {}))
