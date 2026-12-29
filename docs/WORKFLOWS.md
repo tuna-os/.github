@@ -616,14 +616,14 @@ central index or `:latest` (see Notes below).
 | `manifest-path` | string | **yes** | — | Path to the flatpak-builder manifest. |
 | `repo-name` | string | **yes** | — | `owner/repo` on the registry and in the central index, e.g. `tuna-os/mariner`. |
 | `archs` | string | no | `'["x86_64","aarch64"]'` | JSON array of architectures, limited to `x86_64` and `aarch64`. A preflight job fails the run before any build if the list is empty, has a duplicate, or names another value. Each arch is a separate build job and a separate index update. Unsuffixed `:latest` tracks `x86_64` when it is in the list, otherwise the first arch. A tag-ref run skips `:latest` and the index update (see Notes below). |
-| `flatpak-builder-image` | string | no | `gnome-50` | `flathub-infra/flatpak-github-actions` image tag (without the `ghcr.io/flathub-infra/flatpak-github-actions:` prefix). |
+| `flatpak-builder-image` | string | no | `gnome-50` | `flathub-infra/flatpak-github-actions` image tag (without the `ghcr.io/flathub-infra/flatpak-github-actions:` prefix). Must provide Python >= 3.11 when `generate-cargo-sources: true`. |
 | `checkout-submodules` | boolean | no | `false` | Checkout submodules of the source. |
 | `source-repo` | string | no | `''` | `owner/repo` to build from when the source is **not** the calling repo (e.g. republishing Ghostty from `tuna-os/blueshell`). Empty checks out the caller at the calling ref. |
 | `source-ref` | string | no | `''` | Branch/tag/SHA within `source-repo`. Empty means that repo's default branch. Ignored when `source-repo` is empty. |
 | `attach-bundles` | boolean | no | `false` | Build a `.flatpak` bundle per arch and attach it to the GitHub release on tag push. |
 | `app-tarball` | string | no | `''` | Also pack each arch's built `/app` tree as `<name>-<arch>.tar.gz` (plus `.sha256`) and attach it to the GitHub release on tag push, for FlatPark. Requires `attach-bundles: true`. Must be a plain file name (`[A-Za-z0-9._-]`); empty packs nothing. |
 | `app-tarball-command` | string | no | `''` | The executable under `bin/` that must exist in the packed tree, when it is not named like `app-tarball`. Empty means `bin/<app-tarball>`. Must be a plain file name (`[A-Za-z0-9._-]`). |
-| `generate-cargo-sources` | boolean | no | `false` | Run `flatpak-cargo-generator` against `cargo-lock-path` before building. The generator is pinned to a reviewed upstream commit and SHA-256-verified before it runs; bump both values in the step together. |
+| `generate-cargo-sources` | boolean | no | `false` | Run `flatpak-cargo-generator` against `cargo-lock-path` before building. Requires Python >= 3.11 in `flatpak-builder-image` (the hash-locked generator dependencies require it). The generator is pinned to a reviewed upstream commit and SHA-256-verified before it runs; bump both values in the step together. |
 | `cargo-lock-path` | string | no | `Cargo.lock` | Cargo lock file path for the generator. |
 | `cargo-sources-output` | string | no | `build-aux/cargo-sources.json` | Output path for the generated cargo sources. |
 | `publish` | boolean | no | `true` | Push to GHCR (the index is retired and never updated). On a tag ref, `:latest` is skipped (see Notes below). Set `false` for build-only validation (e.g. on `pull_request`). |

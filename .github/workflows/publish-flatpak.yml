@@ -54,7 +54,7 @@ on:
         type: string
         default: '["x86_64","aarch64"]'
       flatpak-builder-image:
-        description: "flathub-infra/flatpak-github-actions image tag (without the ghcr.io/flathub-infra/flatpak-github-actions: prefix)"
+        description: "flathub-infra/flatpak-github-actions image tag (without the ghcr.io/flathub-infra/flatpak-github-actions: prefix). Must provide Python >= 3.11 when generate-cargo-sources is true."
         required: false
         type: string
         default: gnome-50
@@ -107,7 +107,7 @@ on:
         type: string
         default: ''
       generate-cargo-sources:
-        description: Run flatpak-cargo-generator against cargo-lock-path before building
+        description: Run flatpak-cargo-generator against cargo-lock-path before building (requires Python >= 3.11 in flatpak-builder-image)
         required: false
         type: boolean
         default: false
@@ -208,6 +208,10 @@ jobs:
           CARGO_SOURCES_OUTPUT: ${{ inputs.cargo-sources-output }}
         run: |
           set -euo pipefail
+          if ! py_ver="$(python3 -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}"); sys.exit(0 if sys.version_info >= (3, 11) else 1)')"; then
+            echo "::error::generate-cargo-sources requires Python >= 3.11 in flatpak-builder-image (found ${py_ver:-none})"
+            exit 1
+          fi
           # Hash-locked like the generator below: aiohttp, tomlkit and their
           # transitive dependencies, pure-Python wheels only (Python >= 3.11).
           # To bump, regenerate every hash together.
