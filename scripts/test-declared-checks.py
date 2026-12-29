@@ -48,16 +48,22 @@ class DeclaredChecksTests(unittest.TestCase):
         self.assertIn("path: declared-checks-tools-lockfile", workflow)
         match = re.search(r"(?m)^\s+ref: ([0-9a-f]{40})$", workflow)
         self.assertIsNotNone(match)
-        if (ROOT / ".git").exists():
+
+        def git(*args):
+            return subprocess.run(
+                ["git", "-C", str(ROOT), *args],
+                capture_output=True,
+                text=True,
+            )
+
+        # A shallow clone (actions/checkout's default) lacks the pinned commit,
+        # so the history checks only run when full history is available.
+        has_history = (
+            (ROOT / ".git").exists()
+            and git("rev-parse", "--is-shallow-repository").stdout.strip() == "false"
+        )
+        if has_history:
             ref = match.group(1)
-
-            def git(*args):
-                return subprocess.run(
-                    ["git", "-C", str(ROOT), *args],
-                    capture_output=True,
-                    text=True,
-                )
-
             self.assertEqual(
                 git("merge-base", "--is-ancestor", ref, "HEAD").returncode,
                 0,
