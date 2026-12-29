@@ -26,6 +26,9 @@ import yaml
 # actually start it without a human reaching into the Actions UI.
 ACTIVE_TRIGGERS = {"schedule", "push", "pull_request", "merge_group", "workflow_run", "release"}
 
+# Relative prefix of a ``uses: ./...`` reference to a workflow in this repository.
+WORKFLOWS_PREFIX = ".github/workflows/"
+
 
 def load_workflow(path: Path) -> dict:
     """Load a single workflow file, returning ``{}`` for an empty/blank file.
@@ -77,13 +80,22 @@ def find_callers(workflows: Dict[str, dict]) -> Dict[str, Set[str]]:
     Only ``uses:`` values starting with ``./`` are in-repo references; the
     ``owner/repo/.github/...`` cross-repo calls (the composite actions) are
     ignored because they resolve to another repository's checkout.
+
+    A reference into the workflows directory (``./.github/workflows/x.yml``, the
+    only form GitHub Actions resolves) is indexed under both its relative path
+    and its basename, because ``load_workflows`` keys documents by basename and
+    by ``{directory}/{name}`` and ``directory`` is not always the literal
+    ``.github/workflows``.
     """
     out: Dict[str, Set[str]] = {}
     for name, doc in workflows.items():
         for job in (doc.get("jobs") or {}).values():
             uses = (job or {}).get("uses", "")
             if isinstance(uses, str) and uses.startswith("./"):
-                out.setdefault(uses[2:], set()).add(name)
+                ref = uses[2:]
+                out.setdefault(ref, set()).add(name)
+                if ref.startswith(WORKFLOWS_PREFIX):
+                    out.setdefault(Path(ref).name, set()).add(name)
     return out
 
 
@@ -97,9 +109,17 @@ def is_reachable(name: str, workflows: Dict[str, dict], _seen: Set[str] | None =
     if name in _seen:
         return False
     _seen.add(name)
+    # ``name`` may be a path (``.github/workflows/x.yml``) while ``workflows`` was
+    # loaded from another directory; every workflow sits in one flat directory, so
+    # the basename identifies it.
+    base = Path(name).name
     doc = workflows.get(name)
+    if doc is None:
+        doc = workflows.get(base)
     if doc is None:
         return False
     if ACTIVE_TRIGGERS & set(get_triggers(doc)):
         return True
-    return any(is_reachable(c, workflows, _seen) for c in find_callers(workflows).get(name, ()))
+    callers = find_callers(workflows)
+    callers_of = callers.get(name, set()) | callers.get(base, set())
+    return any(is_reachable(c, workflows, _seen) for c in sorted(callers_of))
