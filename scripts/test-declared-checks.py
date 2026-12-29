@@ -18,6 +18,79 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github/workflows/declared-checks.yml"
 
 
+TOOLS_DIR = ".github/workflows/declared-checks-tools/"
+
+
+def git(repo, *args, check=False):
+    return subprocess.run(
+        [
+            "git",
+            "-c", "user.name=test",
+            "-c", "user.email=test@example.invalid",
+            "-c", "commit.gpgsign=false",
+            "-C", str(repo),
+            *args,
+        ],
+        capture_output=True,
+        text=True,
+        check=check,
+    )
+
+
+def revision(repo, rev):
+    result = git(repo, "rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}")
+    return result.stdout.strip() if result.returncode == 0 else None
+
+
+def manifest_baseline(repo, base_candidates):
+    """Return the commit whose manifest the pinned ref must match.
+
+    A pull request that edits the manifest cannot pin a commit holding its own
+    edit, so the comparison uses the commit the change starts from: the merge
+    base with the first base branch that exists. When HEAD is already on that
+    branch (a push to main), it uses HEAD's first parent. Returns None when
+    neither exists.
+    """
+    head = revision(repo, "HEAD")
+    for candidate in base_candidates:
+        if revision(repo, candidate) is None:
+            continue
+        merge_base = git(repo, "merge-base", "HEAD", candidate).stdout.strip()
+        if merge_base and merge_base != head:
+            return merge_base
+        break
+    return revision(repo, "HEAD^1")
+
+
+def pinned_ref_problems(repo, ref, base_candidates):
+    """List the reasons the pinned tool-manifest ref is wrong; empty when fine."""
+    if git(repo, "merge-base", "--is-ancestor", ref, "HEAD").returncode != 0:
+        return [f"pinned ref {ref} is not an ancestor of HEAD"]
+    baseline = manifest_baseline(repo, base_candidates)
+    if baseline is None:
+        return []
+    if git(repo, "diff", "--quiet", ref, baseline, "--", TOOLS_DIR).returncode != 0:
+        return [
+            f"pinned ref {ref} lags the locked manifest on {baseline[:12]}; "
+            "update ref: to a commit on main that carries the current manifest"
+        ]
+    return []
+
+
+def init_repo(path):
+    git(path, "init", "-q", "-b", "main", check=True)
+
+
+def commit(repo, files, message):
+    for name, content in files.items():
+        target = Path(repo) / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+    git(repo, "add", "-A", check=True)
+    git(repo, "commit", "-q", "-m", message, check=True)
+    return revision(repo, "HEAD")
+
+
 def load_workflow_script():
     text = WORKFLOW.read_text(encoding="utf-8")
     start = "# DECLARED_CHECKS_BEGIN\n"
@@ -46,38 +119,7 @@ class DeclaredChecksTests(unittest.TestCase):
 
         self.assertIn("repository: tuna-os/.github", workflow)
         self.assertIn("path: declared-checks-tools-lockfile", workflow)
-        match = re.search(r"(?m)^\s+ref: ([0-9a-f]{40})$", workflow)
-        self.assertIsNotNone(match)
-
-        def git(*args):
-            return subprocess.run(
-                ["git", "-C", str(ROOT), *args],
-                capture_output=True,
-                text=True,
-            )
-
-        # A shallow clone (actions/checkout's default) lacks the pinned commit,
-        # so the history checks only run when full history is available.
-        has_history = (
-            (ROOT / ".git").exists()
-            and git("rev-parse", "--is-shallow-repository").stdout.strip() == "false"
-        )
-        if has_history:
-            ref = match.group(1)
-            self.assertEqual(
-                git("merge-base", "--is-ancestor", ref, "HEAD").returncode,
-                0,
-                f"pinned ref {ref} is not an ancestor of HEAD",
-            )
-            diff = git(
-                "diff", "--quiet", ref, "HEAD", "--",
-                ".github/workflows/declared-checks-tools/",
-            )
-            self.assertEqual(
-                diff.returncode,
-                0,
-                f"pinned ref {ref} lags the locked manifest; update ref:",
-            )
+        self.assertRegex(workflow, r"(?m)^\s+ref: [0-9a-f]{40}$")
         self.assertIn('npm ci --prefix "$tool_prefix"', workflow)
         self.assertNotIn("npm install --prefix", workflow)
         lockfile = json.loads(
@@ -90,6 +132,59 @@ class DeclaredChecksTests(unittest.TestCase):
         self.assertEqual(
             lockfile["packages"][""]["dependencies"], manifest["dependencies"]
         )
+
+    def test_pinned_manifest_ref_tracks_main(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        match = re.search(r"(?m)^\s+ref: ([0-9a-f]{40})$", workflow)
+        self.assertIsNotNone(match)
+        if not (ROOT / ".git").exists():
+            self.skipTest("no .git directory; pinned ref history not checked")
+        if git(ROOT, "rev-parse", "--is-shallow-repository").stdout.strip() != "false":
+            self.skipTest("shallow clone; pinned ref history not checked")
+        base_ref = os.environ.get("GITHUB_BASE_REF")
+        candidates = ([f"origin/{base_ref}"] if base_ref else []) + [
+            "origin/main",
+            "main",
+        ]
+        self.assertEqual(pinned_ref_problems(ROOT, match.group(1), candidates), [])
+
+    def test_pinned_ref_check_tolerates_pr_that_changes_manifest(self):
+        with tempfile.TemporaryDirectory() as temp:
+            init_repo(temp)
+            pin = commit(temp, {TOOLS_DIR + "package.json": "v1"}, "manifest v1")
+            git(temp, "switch", "-q", "-c", "pr", check=True)
+            commit(temp, {TOOLS_DIR + "package.json": "v2"}, "pr bumps manifest")
+            self.assertEqual(pinned_ref_problems(temp, pin, ["main"]), [])
+
+    def test_pinned_ref_check_tolerates_push_that_changes_manifest(self):
+        with tempfile.TemporaryDirectory() as temp:
+            init_repo(temp)
+            pin = commit(temp, {TOOLS_DIR + "package.json": "v1"}, "manifest v1")
+            commit(temp, {TOOLS_DIR + "package.json": "v2"}, "merged bump")
+            self.assertEqual(pinned_ref_problems(temp, pin, ["main"]), [])
+
+    def test_pinned_ref_check_rejects_ref_behind_manifest_on_base(self):
+        with tempfile.TemporaryDirectory() as temp:
+            init_repo(temp)
+            pin = commit(temp, {TOOLS_DIR + "package.json": "v1"}, "manifest v1")
+            commit(temp, {TOOLS_DIR + "package.json": "v2"}, "merged bump")
+            git(temp, "switch", "-q", "-c", "pr", check=True)
+            commit(temp, {"unrelated.txt": "x"}, "unrelated pr")
+            problems = pinned_ref_problems(temp, pin, ["main"])
+            self.assertEqual(len(problems), 1)
+            self.assertIn("lags the locked manifest", problems[0])
+
+    def test_pinned_ref_check_rejects_ref_outside_head_history(self):
+        with tempfile.TemporaryDirectory() as temp:
+            init_repo(temp)
+            commit(temp, {TOOLS_DIR + "package.json": "v1"}, "manifest v1")
+            git(temp, "switch", "-q", "-c", "orphan-branch", check=True)
+            orphan = commit(temp, {"side.txt": "x"}, "side commit")
+            git(temp, "switch", "-q", "main", check=True)
+            commit(temp, {"unrelated.txt": "x"}, "main moves on")
+            problems = pinned_ref_problems(temp, orphan, ["main"])
+            self.assertEqual(len(problems), 1)
+            self.assertIn("not an ancestor", problems[0])
 
     def test_discovers_declared_check_types(self):
         with tempfile.TemporaryDirectory() as temp:

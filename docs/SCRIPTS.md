@@ -45,7 +45,7 @@ The established validation scripts below are dependency-free (written using Pyth
 | [`check-publishing-workflow-rulesets.py`](#10-check-publishing-workflow-rulesetspy) | Checks whether protected publishing workflow refs have a matching ruleset | `scripts/` | `publishing-workflow-ruleset-check.yml` |
 | [`fuzz-workflow-checkers.py`](#11-fuzz-workflow-checkerspy) | Mutation-fuzzes the hand-written workflow readers for crashes and pinning-property failures | `scripts/` | None: run it by hand. `script-self-tests.yml` runs its baseline test |
 | [`test-codecov-upload-check.py`](../scripts/test-codecov-upload-check.py) | Tests the reusable Codecov upload check in report-only and enforcing modes | `scripts/` | `script-self-tests.yml` runs it |
-| [`test-declared-checks.py`](../scripts/test-declared-checks.py) | Tests suite discovery and baseline parsing in `declared-checks.yml` | `scripts/` | `script-self-tests.yml` runs it |
+| [`test-declared-checks.py`](../scripts/test-declared-checks.py) | Tests suite discovery and baseline parsing in `declared-checks.yml`, and that its pinned tool-manifest `ref:` is an ancestor of HEAD whose manifest matches the PR base (skipped on shallow clones) | `scripts/` | `script-self-tests.yml` runs it |
 | [`enrollment-report.py`](../organization/README.md) | Experimental read-only policy conformance report over local checkouts | `scripts/` | `enrollment-prototype-test.yml` (tests only) |
 
 ---
