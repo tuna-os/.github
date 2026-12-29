@@ -5,6 +5,8 @@ import importlib.util
 import io
 import json
 import os
+import re
+import subprocess
 import tempfile
 import unittest
 from contextlib import chdir, redirect_stderr, redirect_stdout
@@ -44,7 +46,32 @@ class DeclaredChecksTests(unittest.TestCase):
 
         self.assertIn("repository: tuna-os/.github", workflow)
         self.assertIn("path: declared-checks-tools-lockfile", workflow)
-        self.assertRegex(workflow, r"(?m)^\s+ref: [0-9a-f]{40}$")
+        match = re.search(r"(?m)^\s+ref: ([0-9a-f]{40})$", workflow)
+        self.assertIsNotNone(match)
+        if (ROOT / ".git").exists():
+            ref = match.group(1)
+
+            def git(*args):
+                return subprocess.run(
+                    ["git", "-C", str(ROOT), *args],
+                    capture_output=True,
+                    text=True,
+                )
+
+            self.assertEqual(
+                git("merge-base", "--is-ancestor", ref, "HEAD").returncode,
+                0,
+                f"pinned ref {ref} is not an ancestor of HEAD",
+            )
+            diff = git(
+                "diff", "--quiet", ref, "HEAD", "--",
+                ".github/workflows/declared-checks-tools/",
+            )
+            self.assertEqual(
+                diff.returncode,
+                0,
+                f"pinned ref {ref} lags the locked manifest; update ref:",
+            )
         self.assertIn('npm ci --prefix "$tool_prefix"', workflow)
         self.assertNotIn("npm install --prefix", workflow)
         lockfile = json.loads(
