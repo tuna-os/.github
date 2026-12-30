@@ -1,0 +1,47 @@
+name: External reports
+
+# Adds issues opened by people outside the org to the private "External reports"
+# organisation project. The built-in auto-add project workflow cannot do this:
+# it is set up per repository and has no filter for who the author is.
+#
+# Needs the secret EXTERNAL_REPORTS_TOKEN, because GITHUB_TOKEN cannot write to
+# an organisation project. It is a fine-grained token owned by tuna-os with
+# organisation Projects (read and write) and Members (read), and Issues (read)
+# on all repositories. Create the project once with
+# `python3 scripts/external-reports.py --create`.
+#
+# This repository is public, so its logs are public: the script prints counts
+# only, never a repository name or title.
+
+on:
+  schedule:
+    - cron: "17 */2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: external-reports
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Add new external reports
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Sync the project
+        env:
+          GH_TOKEN: ${{ secrets.EXTERNAL_REPORTS_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::notice::EXTERNAL_REPORTS_TOKEN is not set; nothing to do."
+            exit 0
+          fi
+          python3 scripts/external-reports.py
