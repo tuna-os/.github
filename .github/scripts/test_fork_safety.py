@@ -283,6 +283,87 @@ class TestForkSafety(unittest.TestCase):
                 violations = self.check_step({"run": run})
                 self.assertTrue(any("a write action" in v for v in violations))
 
+    def assert_writes(self, *runs):
+        for run in runs:
+            with self.subTest(run=run):
+                violations = self.check_step({"run": run})
+                self.assertTrue(any("a write action" in v for v in violations))
+
+    def assert_allowed(self, *steps):
+        for step in steps:
+            with self.subTest(step=step):
+                self.assertEqual(self.check_step(step), [])
+
+    def test_quotes_comments_and_case_do_not_hide_later_writes(self):
+        write = "gh api repos/o/r/issues/1/comments -F a=b"
+        self.assert_writes(
+            # An apostrophe in a quoted default is a literal character.
+            f"echo \"${{X:-don't}}\"\necho 'x'\n{write}",
+            f"x=\"${{X:-it's}}\"; {write[:-3]}a='b'",
+            f"echo \"${{X-can't}} ${{Y:=won't}} ${{Z:+isn't}} ${{W:?ain't}}\"; {write} 'x'",
+            f"cat <<EOF\n${{X:-don't}} $({write})\nEOF",
+            # A backtick ends its substitution even inside a comment or a quote.
+            f"x=`true # c`; {write}",
+            f"echo \"`date #`\"; {write}",
+            f"x=`echo don't`; {write} 'x'",
+            # A process substitution is a word, not the end of the command.
+            f"{write[:-6]}<(date) -F a=b",
+            f"{write[:-6]}> >(tee log) -f a=b",
+            # A case pattern's ")" does not close the substitution around it.
+            "gh api repos/o/r/issues/1/comments/$(case $a in b) echo 1;; esac) -F a=b",
+            f'n="$(case $a in b) {write[:-6]}-f body=hi;; esac)"',
+            f"n=$(if true; then case $a in b|c) echo;; esac; fi; {write[:-6]}-f a=b)",
+        )
+
+    def test_commands_handed_to_runners_are_writes(self):
+        url = "gh api repos/o/r/issues/1/comments"
+        for field in ("-F a=b", "-f a=b"):
+            call = f"{url} {field}"
+            self.assert_writes(
+                f"ssh h '{call}'",
+                f"ssh h '{url}' '{field}'",
+                f"retry '{call}'",
+                f"with_retry 3 '{call}'",
+                f"su user -c -- '{call}'",
+                f"flock /tmp/l -c '{call}'",
+                f"bash -c -- '{call}'",
+                f"/bin/sh -ec '{call}'",
+                f"bash -o pipefail -c '{call}'",
+                f"eval -- '{call}'",
+                f"eval '{url}' '{field}'",
+                f"bash <<< '{call}'",
+                f"bash<<'EOF'\n{call}\nEOF",
+                f"sh -s <<EOF\n{call}\nEOF",
+                f"ssh h <<EOF\n{call}\nEOF",
+                f"cat <<'EOF' | bash\n{call}\nEOF",
+                f"sudo bash <<-END-OF\n\t{call}\n\tEND-OF",
+            )
+        # A quoted -F command was reported before, whatever it is handed to.
+        self.assert_writes(
+            f"cmd='{url} -F a=b'\n$cmd",
+            f"unknown-wrapper '{url} -F a=b'",
+            f"cat > s.sh <<'EOF'\ndon't\n{url} -F a=b\nEOF\nbash ./s.sh",
+        )
+        for step in (
+            {"uses": "nick-fields/retry@v3", "with": {"command": f"{url} -f a=b"}},
+            {"uses": "appleboy/ssh-action@v1", "with": {"script": f"{url} -f a=b"}},
+            {"run": "$CMD", "env": {"CMD": f"{url} -F a=b"}},
+        ):
+            with self.subTest(step=step):
+                self.assertTrue(self.check_step(step))
+
+    def test_text_that_is_not_run_is_allowed(self):
+        call = "gh api x -f a=b"
+        self.assert_allowed(
+            {"name": f"Explain why {call} fails", "run": "echo"},
+            {"run": "echo", "env": {"HELP": call}},
+            {"uses": "o/comment@v1", "with": {"body": call}},
+            {"run": f'cat >> "$GITHUB_STEP_SUMMARY" <<EOF\n{call}\nEOF'},
+            {"run": f"cat <<'EOF'\n$({call})\n`{call}`\nEOF"},
+            {"run": f"cat <<\\EOF\n$({call})\nEOF"},
+            {"run": f"bash x.sh\ncat <<-EOF\n\t{call}\n\tEOF"},
+        )
+
     def test_gh_api_reads_are_allowed(self):
         for run in (
             "gh api -X GET search/issues -f q=x",
@@ -300,6 +381,12 @@ class TestForkSafety(unittest.TestCase):
             "gh api repos/o/r -H '-f' --jq -F",
             'echo "gh api repos/o/r -f a=b"',
             "cat <<EOF\nit's\nEOF\ngh api repos/o/r",
+            "grep -c 'gh api x -f' f",
+            "git commit -c 'gh api x -f a=b'",
+            "bash -c 'gh api -X GET x -f a=b'",
+            "gh api -X GET x -f a=b>out",
+            "cmd='gh api -X GET x -F a=b'",
+            "curl --retry 3 -d 'gh api x -f a=b' u",
         ):
             with self.subTest(run=run):
                 self.assertEqual(self.check_step({"run": run}), [])

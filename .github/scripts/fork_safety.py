@@ -27,7 +27,7 @@ import sys
 from pathlib import Path
 
 import yaml
-from shell_words import EXPRESSION, shell_commands
+from shell_words import EXPRESSION, SHELLS, shell_commands
 from workflow_introspector import get_triggers, load_workflow
 
 DEFAULT_WORKFLOWS_DIR = ".github/workflows"
@@ -47,6 +47,11 @@ VALUE_FLAGS = BODY_FLAGS | {
     "-p", "--preview", "--hostname", "--cache",
 }
 WRITE_METHODS = {"POST", "PATCH", "PUT", "DELETE"}
+GH_API = re.compile(r"\bgh\s+api\s")
+# Commands, besides shells, ``eval``, ``ssh`` and ``*retry*``, that run an argument.
+RUNNERS = {"su", "runuser", "flock", "watch"}
+# The ``with:`` inputs of actions that are shell scripts.
+SCRIPT_INPUTS = {"run", "script", "command", "on_retry_command", "new_command_on_retry"}
 # secrets.NAME or secrets['NAME'], but not the read-only GITHUB_TOKEN. A string
 # literal is matched first (no group) so that its text is not read as a reference.
 SECRET_REF = re.compile(
@@ -83,21 +88,60 @@ def _strings(node):
             yield from _strings(value)
 
 
-def _api_writes(text: str) -> bool:
-    """True if the shell script ``text`` has a ``gh api`` command that writes."""
-    for words in shell_commands(text):
+def _scripts(step: dict):
+    """Yield the strings of ``step`` that a shell runs."""
+    inputs = step.get("with")
+    candidates = [step.get("run")]
+    if isinstance(inputs, dict):
+        candidates += [value for key, value in inputs.items() if key in SCRIPT_INPUTS]
+    yield from (c for c in candidates if isinstance(c, str))
+
+
+def _handed_on(words: list[str]):
+    """Yield the arguments of a command that another shell may run."""
+    for i, word in enumerate(words):
+        name, args = word.rsplit("/", 1)[-1], words[i + 1:]
+        if name == "eval":
+            yield " ".join(a for a in args if a != "--")
+        elif name == "ssh":
+            yield from args
+            yield " ".join(args)
+        elif name in SHELLS:
+            here = any(a.startswith("<<<") for a in args)
+            if here or any(re.fullmatch(r"-[A-Za-z]*c[A-Za-z]*", a) for a in args):
+                yield from (a.removeprefix("<<<") for a in args)
+        elif name in RUNNERS or re.fullmatch(r"(?!-)[\w.-]*retry[\w.-]*", name):
+            yield from args
+
+
+def _api_writes(script: str, body_flags=BODY_FLAGS) -> bool:
+    """True if the shell script ``script`` has a ``gh api`` command that writes."""
+    for words in shell_commands(script):
         for i, word in enumerate(words):
             if word.rsplit("/", 1)[-1] == "gh" and words[i + 1:i + 2] == ["api"]:
-                if _writes(words[i + 2:]):
+                if _writes(words[i + 2:], body_flags):
                     return True
-            # A script handed to another shell: ``bash -c '...'``, ``eval "..."``.
-            elif i and (words[i - 1] == "eval" or re.fullmatch(r"-[a-z]*c", words[i - 1])):
-                if word != text and _api_writes(word):
-                    return True
+            if _quoted_writes(word, script):
+                return True
+        for inner in _handed_on(words):
+            if inner != script and _api_writes(inner, body_flags):
+                return True
     return False
 
 
-def _writes(args) -> bool:
+def _quoted_writes(text: str, parent: str | None = None) -> bool:
+    """True if ``text``, which may never be run, holds ``gh api`` with ``-F``.
+
+    A command kept in a variable or a file is run later. Only ``-F`` counts
+    here: it was reported wherever it stood, and ``-f`` in prose must not be.
+    """
+    return any(
+        text[m.start():] != parent and _api_writes(text[m.start():], {"-F"})
+        for m in GH_API.finditer(text)
+    )
+
+
+def _writes(args, body_flags) -> bool:
     """True if ``gh api`` with these arguments sends anything but a read.
 
     An explicit method decides. Without one, a field or ``--input`` makes it POST.
@@ -120,7 +164,7 @@ def _writes(args) -> bool:
             value = next(rest, "")
         if flag in ("-X", "--method"):
             method = value.upper()
-        elif flag in BODY_FLAGS:
+        elif flag in body_flags:
             has_body = True
     return method in WRITE_METHODS or (has_body and method != "GET")
 
@@ -190,8 +234,10 @@ def _check_workflow(wf: Path):
         }
         for step in steps:
             texts = list(_strings(step))
-            needs_write = bool(WRITE_ACTIONS.search(yaml.dump(step))) or any(
-                _api_writes(t) for t in texts
+            needs_write = (
+                bool(WRITE_ACTIONS.search(yaml.dump(step)))
+                or any(_api_writes(t) for t in _scripts(step))
+                or any(_quoted_writes(t) for t in texts)
             )
             secrets = [
                 name
