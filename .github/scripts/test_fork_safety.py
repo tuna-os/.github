@@ -243,6 +243,41 @@ class TestForkSafety(unittest.TestCase):
             f"{url} \\\n  -f body=hi",
             f"{url} --jq '.a | .b' -f body=hi",
             f"gh api -X GET search/issues -f q=x\n{url} -f body=hi",
+            # A quoted substitution must not hide the next command.
+            f'n="$(gh api repos/o/r --jq .name)"\n{url} -F body="hi"',
+            f'n="$(gh api repos/o/r --jq .name)"\n{url} -f body="hi"',
+            f'n="`gh api repos/o/r`"\n{url} -f body="hi"',
+            f'n="$({url} -f body=hi)"',
+            # Operators inside an expression or substitution do not end it.
+            "gh api repos/o/r/issues/${{ github.event.number || 1 }}/comments -F body=hi",
+            'gh api repos/o/r/issues/$(echo "$U" | cut -d/ -f7)/comments -F body=hi',
+            "gh api repos/o/r/issues/`echo 1 | head -n1`/comments -f body=hi",
+            "gh api repos/o/r/issues/${N:-$(cat n; echo)}/comments -f body=hi",
+            # Text inside a value is not a method.
+            f'{url} -f body="retry with -X GET"',
+            f"{url} -f body='use --method GET'",
+            f"{url} -H '-X GET' -f body=hi",
+            f"{url} -f body=hi # not -X GET",
+            f"{url} -X GET -X POST",
+            # Combined short flags and other ways to write.
+            f"{url} -if body=hi",
+            f"{url} -iF body=hi",
+            f"{url} --input body.json",
+            f'{url} -X "POST"',
+            f"{url} --method=DELETE",
+            f"{url} \\\n  -iXPATCH",
+            # Quotes in comments and here-documents do not swallow commands.
+            f"# don't\n{url} -f body='hi'",
+            f"cat <<EOF\ndon't\nEOF\n{url} -f body='hi'",
+            f"bash <<'EOF'\n{url} -f body=hi\nEOF",
+            f"echo $((1<<2))\n{url} -f body=hi",
+            f"echo $'don\\'t'; {url} -f body=hi",
+            # Commands handed to another shell, or run through a path.
+            f"bash -c '{url} -F body=hi'",
+            f'eval "{url} -f body=hi"',
+            "/usr/bin/gh api repos/o/r/issues/1/comments -f body=hi",
+            f"({url} 2>&1 -f body=hi)",
+            f'echo "unmatched\n{url} -f body=hi',
         ):
             with self.subTest(run=run):
                 violations = self.check_step({"run": run})
@@ -257,6 +292,14 @@ class TestForkSafety(unittest.TestCase):
             "gh api repos/o/r && rm -f tmp",
             "gh api repos/o/r | grep -F x",
             "gh api repos/o/r --jq '.[] | \" -f \"'",
+            "gh api repos/o/r # add -f later",
+            'n="$(gh api repos/o/r)"\necho "use -f here"',
+            'echo "$(gh api repos/o/r) -f"',
+            'gh api search/issues -X "GET" -f q=x',
+            "gh api search/issues -iXGET -f q=x",
+            "gh api repos/o/r -H '-f' --jq -F",
+            'echo "gh api repos/o/r -f a=b"',
+            "cat <<EOF\nit's\nEOF\ngh api repos/o/r",
         ):
             with self.subTest(run=run):
                 self.assertEqual(self.check_step({"run": run}), [])
@@ -268,6 +311,7 @@ class TestForkSafety(unittest.TestCase):
             '${{ secrets["TOKEN"] }}',
             "${{ format('{{0}}', secrets.TOKEN) }}",
             "${{ inputs.t || secrets[ 'TOKEN' ] }}",
+            "${{ SECRETS.TOKEN }}",
         ):
             with self.subTest(value=value):
                 violations = self.check_step({"run": "echo", "env": {"T": value}})
@@ -278,6 +322,8 @@ class TestForkSafety(unittest.TestCase):
             "${{ inputs.t || secrets.GITHUB_TOKEN }}",
             "${{ secrets['GITHUB_TOKEN'] }}",
             "${{ inputs.t }} secrets.TOKEN",
+            "${{ secrets.github_token }}",
+            "${{ contains(inputs.t, 'secrets.TOKEN') }}",
         ):
             with self.subTest(value=value):
                 self.assertEqual(

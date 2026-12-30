@@ -27,6 +27,7 @@ import sys
 from pathlib import Path
 
 import yaml
+from shell_words import EXPRESSION, shell_commands
 from workflow_introspector import get_triggers, load_workflow
 
 DEFAULT_WORKFLOWS_DIR = ".github/workflows"
@@ -39,17 +40,19 @@ WRITE_ACTIONS = re.compile(
     r"|gh api [^\n]*(--method|-X) ?(POST|PATCH|PUT|DELETE)"
     r"|gh release |actions/github-script"
 )
-# The arguments of one ``gh api`` command: up to an unquoted newline or operator.
-GH_API = re.compile(r"""\bgh api\b((?:'[^']*'|"(?:\\.|[^"\\])*"|>&|\\.|[^\n;&|'"\\])*)""")
-QUOTED = re.compile(r'''\'[^\']*\'|"(?:\\.|[^"\\])*"''')
-# A field makes ``gh api`` POST, unless the method is explicitly GET.
-FIELD_FLAG = re.compile(r"(?<!\S)(-[fF]|--field|--raw-field)")
-GET_METHOD = re.compile(r"""(?<!\S)(-X|--method)[ \t=]*["']?GET\b""")
-# The body of a ``${{ }}`` expression; a quoted string in it may contain ``}}``.
-EXPRESSION = re.compile(r"\$\{\{((?:'[^']*'|(?!\}\})[^'])*)\}\}")
-# secrets.NAME or secrets['NAME'], but not the read-only GITHUB_TOKEN.
+# The ``gh api`` flags that take a value; the first group puts it in the body.
+BODY_FLAGS = {"-f", "-F", "--field", "--raw-field", "--input"}
+VALUE_FLAGS = BODY_FLAGS | {
+    "-X", "--method", "-H", "--header", "-q", "--jq", "-t", "--template",
+    "-p", "--preview", "--hostname", "--cache",
+}
+WRITE_METHODS = {"POST", "PATCH", "PUT", "DELETE"}
+# secrets.NAME or secrets['NAME'], but not the read-only GITHUB_TOKEN. A string
+# literal is matched first (no group) so that its text is not read as a reference.
 SECRET_REF = re.compile(
     r"""(?<![\w.-])secrets\s*(?:\.\s*|\[\s*['"])(?!GITHUB_TOKEN\b)([A-Za-z0-9_]+)"""
+    r"""|'[^']*'""",
+    re.IGNORECASE,
 )
 # ``if:`` conditions that prove the step did not run on an untrusted fork push.
 FORK_GUARDS = (
@@ -80,12 +83,46 @@ def _strings(node):
             yield from _strings(value)
 
 
-def _sends_fields(text: str) -> bool:
-    """True if ``text`` has a ``gh api`` command that POSTs because of a field."""
-    return any(
-        FIELD_FLAG.search(QUOTED.sub('""', args)) and not GET_METHOD.search(args)
-        for args in GH_API.findall(text.replace("\\\n", " "))
-    )
+def _api_writes(text: str) -> bool:
+    """True if the shell script ``text`` has a ``gh api`` command that writes."""
+    for words in shell_commands(text):
+        for i, word in enumerate(words):
+            if word.rsplit("/", 1)[-1] == "gh" and words[i + 1:i + 2] == ["api"]:
+                if _writes(words[i + 2:]):
+                    return True
+            # A script handed to another shell: ``bash -c '...'``, ``eval "..."``.
+            elif i and (words[i - 1] == "eval" or re.fullmatch(r"-[a-z]*c", words[i - 1])):
+                if word != text and _api_writes(word):
+                    return True
+    return False
+
+
+def _writes(args) -> bool:
+    """True if ``gh api`` with these arguments sends anything but a read.
+
+    An explicit method decides. Without one, a field or ``--input`` makes it POST.
+    """
+    method, has_body = None, False
+    rest = iter(args)
+    for arg in rest:
+        if arg.startswith("--"):
+            flag, equals, value = arg.partition("=")
+        else:
+            # ``-i`` takes no value, so other short flags may follow it: ``-if``.
+            short = re.match(r"-i*([A-Za-z])(.*)", arg, re.DOTALL)
+            if not short:
+                continue
+            flag, value = "-" + short[1], short[2].removeprefix("=")
+            equals = value
+        if flag not in VALUE_FLAGS:
+            continue
+        if not equals:
+            value = next(rest, "")
+        if flag in ("-X", "--method"):
+            method = value.upper()
+        elif flag in BODY_FLAGS:
+            has_body = True
+    return method in WRITE_METHODS or (has_body and method != "GET")
 
 
 def validate_fork_safety(workflows_dir: str = DEFAULT_WORKFLOWS_DIR):
@@ -154,13 +191,14 @@ def _check_workflow(wf: Path):
         for step in steps:
             texts = list(_strings(step))
             needs_write = bool(WRITE_ACTIONS.search(yaml.dump(step))) or any(
-                _sends_fields(t) for t in texts
+                _api_writes(t) for t in texts
             )
             secrets = [
                 name
                 for t in texts
                 for expression in EXPRESSION.findall(t)
                 for name in SECRET_REF.findall(expression)
+                if name
             ]
             if not needs_write and not secrets:
                 continue
