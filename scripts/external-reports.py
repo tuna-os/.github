@@ -28,7 +28,7 @@ import time
 ORG = "tuna-os"
 TITLE = "External reports"
 # Organisation people and agents that the API may not mark as members.
-ALWAYS_INTERNAL = ("hanthor",)
+ALWAYS_INTERNAL = ("hanthor", "thatguywob", "repires", "castrojo")
 BOT_APPS = (
     "hanthor-hive-agent",
     "tuna-reef-hive",
