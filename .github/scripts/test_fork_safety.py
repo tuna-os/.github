@@ -352,6 +352,46 @@ class TestForkSafety(unittest.TestCase):
             with self.subTest(step=step):
                 self.assertTrue(self.check_step(step))
 
+    def test_flags_from_expansions_are_writes(self):
+        url = "gh api repos/o/r/issues/1/comments"
+        for flag in ("-F", "-f", "-if", "--field", "--raw-field", "--input"):
+            field = f"{flag} a=b"
+            self.assert_writes(
+                f'{url} ${{BODY:+{flag} body="$BODY"}}',
+                f"{url} ${{X:-{field}}}",
+                f"{url} ${{X-{field}}} ${{Y:={field}}}",
+                f'{url} "${{X:+{field}}}"',
+                f"{url} ${{A:+${{B:+{field}}}}}",
+                f"{url} ${{X/y/{field}}}",
+                f"{url} ${{{{ inputs.dry && '' || '{field}' }}}}",
+                f"{url} \"${{{{ inputs.dry && '' || '{field}' }}}}\"",
+                f"{url} ${{X:+${{{{ '{field}' }}}}}}",
+                f"{url} $(echo {field})",
+                f"{url} `echo {field}`",
+                f'{url} $([ -n "$B" ] && echo "{flag} body=$B")',
+                f"{url} $(if true; then printf -- '{field}'; fi)",
+                f"{url} ${{X:+$(echo {field})}}",
+                f'{url} "$(echo {field})"',
+                f'bash -c "{url} $(echo {field})"',
+            )
+
+    def test_expansions_that_supply_no_flag_are_allowed(self):
+        url = "gh api repos/o/r/issues"
+        self.assert_allowed(*({"run": run} for run in (
+            f'{url}/$(echo "$U" | cut -d/ -f7)',
+            f"{url}/`echo \"$U\" | cut -d/ -f7`",
+            f"{url}/${{N:-$(cut -d/ -f7 n)}}",
+            f"{url}/$(awk -F/ '{{print $7}}' u)",
+            f"{url} $(echo --paginate)",
+            f"{url} ${{P:+--paginate}} ${{Q:?pass -f first}} ${{R#-f}}",
+            f"{url} ${{{{ inputs.all && '--paginate' || '' }}}}",
+            f"{url}/${{{{ inputs.n || 'x-f' }}}}",
+            f'{url} --jq "${{J:- -f }}"',
+            f"{url} -X GET ${{B:+-f q=x}}",
+            f"{url} --method GET $(echo -F q=x)",
+            f"{url} -XGET ${{{{ '-f q=x' }}}}",
+        )))
+
     def test_text_that_is_not_run_is_allowed(self):
         call = "gh api x -f a=b"
         self.assert_allowed(

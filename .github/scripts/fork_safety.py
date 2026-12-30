@@ -27,7 +27,7 @@ import sys
 from pathlib import Path
 
 import yaml
-from shell_words import EXPRESSION, SHELLS, shell_commands
+from shell_words import EXPRESSION, SHELLS, shell_commands, split_substitutions
 from workflow_introspector import get_triggers, load_workflow
 
 DEFAULT_WORKFLOWS_DIR = ".github/workflows"
@@ -47,6 +47,11 @@ VALUE_FLAGS = BODY_FLAGS | {
     "-p", "--preview", "--hostname", "--cache",
 }
 WRITE_METHODS = {"POST", "PATCH", "PUT", "DELETE"}
+# The start of a ``${X:-word}`` or ``${X/y/word}`` expansion, up to the word it
+# may put on the command line. ``${X:?message}`` and ``${X#pattern}`` put none.
+OPERATOR = re.compile(r"\$\{!?[\w@*]+(?:\[[^]]*\])?(?::?[-=+]|//?[^/}]*/)")
+# Commands whose arguments are their output.
+PRINTERS = {"echo", "printf"}
 GH_API = re.compile(r"\bgh\s+api\s")
 # Commands, besides shells, ``eval``, ``ssh`` and ``*retry*``, that run an argument.
 RUNNERS = {"su", "runuser", "flock", "watch"}
@@ -141,6 +146,32 @@ def _quoted_writes(text: str, parent: str | None = None) -> bool:
     )
 
 
+def _expanded_flag(arg: str, body_flags) -> bool:
+    """True if an expansion or expression in ``arg`` may supply a body flag.
+
+    That is a flag in the word of a ``${X:+word}``, in a string of a ``${{ }}``
+    expression, or printed by a substitution. A flag of another command in a
+    substitution, such as ``cut -f7``, is that command's own.
+    """
+    short = "".join(f[1] for f in body_flags if not f.startswith("--"))
+    alternatives = [rf"-i*[{short}]"]
+    alternatives += [rf"{f}(?![\w-])" for f in body_flags if f.startswith("--")]
+    flag = re.compile(rf"""(?<![^\s"'])(?:{"|".join(alternatives)})""")
+    text, commands = split_substitutions(arg)
+    supplied = [
+        literal
+        for expression in EXPRESSION.findall(text)
+        for literal in re.findall(r"'([^']*)'", expression)
+    ]
+    text = EXPRESSION.sub(" ", text)
+    supplied += [text[m.end():].split("}")[0] for m in OPERATOR.finditer(text)]
+    for words in commands:
+        printer = next((i for i, w in enumerate(words) if w in PRINTERS), None)
+        if printer is not None:
+            supplied += words[printer + 1:]
+    return any(flag.search(s) for s in supplied)
+
+
 def _writes(args, body_flags) -> bool:
     """True if ``gh api`` with these arguments sends anything but a read.
 
@@ -155,6 +186,7 @@ def _writes(args, body_flags) -> bool:
             # ``-i`` takes no value, so other short flags may follow it: ``-if``.
             short = re.match(r"-i*([A-Za-z])(.*)", arg, re.DOTALL)
             if not short:
+                has_body = has_body or _expanded_flag(arg, body_flags)
                 continue
             flag, value = "-" + short[1], short[2].removeprefix("=")
             equals = value

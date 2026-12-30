@@ -2,7 +2,8 @@
 
 Not a shell: it follows only what decides where a command starts and ends and
 which words are its own. That is quotes, escapes, comments, here-documents,
-``case``, ``$( )``, backticks and GitHub's ``${{ }}``. Nothing is expanded.
+``case``, ``$( )``, backticks and GitHub's ``${{ }}``. Nothing is expanded: a
+word keeps the text of its expansions.
 """
 from __future__ import annotations
 
@@ -12,7 +13,7 @@ import re
 EXPRESSION = re.compile(r"\$\{\{((?:'[^']*'|(?!\}\})[^'])*)\}\}")
 HEREDOC = re.compile(r"""<<-?[ \t]*(["']?)(\\?)([A-Za-z_][\w.-]*)\1""")
 ANSI_STRING = re.compile(r"\$'((?:\\.|[^'\\])*)'", re.DOTALL)
-# Stands in a word for output that is only known when the script runs.
+# Stands in a word for the file name of a process substitution.
 UNKNOWN = "$()"
 SHELLS = {"bash", "sh", "zsh", "dash", "ksh"}
 # A command with one of these words may run its here-document.
@@ -31,6 +32,18 @@ def shell_commands(script: str) -> list[list[str]]:
     commands: list[list[str]] = []
     _scan(script, 0, "", commands)
     return commands
+
+
+def split_substitutions(word: str) -> tuple[str, list[list[str]]]:
+    """Return ``word`` without its ``$( )`` and backticks, and their commands."""
+    text, commands, i = "", [], 0
+    while i < len(word):
+        found = None
+        if word.startswith("$(", i) or word[i] == "`":
+            found = _expansion(word, i, commands, False)
+        piece, i = (" ", found[1]) if found else (word[i], i + 1)
+        text += piece
+    return text, commands
 
 
 def _scan(s: str, i: int, closer: str, commands: list) -> int:
@@ -140,13 +153,14 @@ def _expansion(s: str, i: int, commands: list, quoted: bool) -> tuple[str, int] 
     if expression:
         return expression[0], expression.end()
     if s.startswith("$(", i):
-        return UNKNOWN, _scan(s, i + 2, ")", commands)
+        end = _scan(s, i + 2, ")", commands)
+        return s[i:end], end
     if s[i] == "`":
         # The next unescaped backtick ends it, even in a comment or a quote.
         backtick = re.compile(r"(?:\\.|[^\\`])*`", re.DOTALL).match(s, i + 1)
         if backtick:
             _scan(s[i + 1:backtick.end() - 1], 0, "", commands)
-            return UNKNOWN, backtick.end()
+            return s[i:backtick.end()], backtick.end()
     if s.startswith("${", i):
         end = i + 2
         literal = quoted and bool(DEFAULT_OPERAND.match(s, i))
