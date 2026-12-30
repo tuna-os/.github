@@ -17,6 +17,8 @@ workflows:
     '.github/workflows/enrollment-prototype-test.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/setup-python@v7.1.0'
+    '.github/workflows/external-reports.yml':
+        - 'actions/checkout@v7.0.1'
     '.github/workflows/flatpak-tooling-drift-check.yml':
         - 'actions/checkout@v7.0.1'
     '.github/workflows/publish-flatpak.yml':
