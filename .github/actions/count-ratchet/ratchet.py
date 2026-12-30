@@ -74,8 +74,9 @@ def glob_to_regex(glob: str) -> re.Pattern[str]:
     """Translate a path glob to a regex.
 
     `**` matches any number of directories (including none), `*` and `?` stay
-    inside one path segment, and `[...]` is a character class. A glob without
-    a slash matches the file name at any depth, as in .gitignore.
+    inside one path segment, and `[...]` is a character class (`[!...]` negates
+    it). A glob without a slash matches the file name at any depth, as in
+    .gitignore.
     """
     if "/" not in glob:
         glob = "**/" + glob
@@ -101,7 +102,12 @@ def glob_to_regex(glob: str) -> re.Pattern[str]:
                 out.append(re.escape(c))
                 i += 1
             else:
-                out.append("[" + glob[i + 1:j].replace("\\", "\\\\") + "]")
+                body = glob[i + 1:j].replace("\\", "\\\\")
+                if len(body) > 1 and body.startswith("!"):
+                    # Globs negate with "!"; like "*", never match "/".
+                    out.append("(?!/)[^" + body[1:] + "]")
+                else:
+                    out.append("[" + body + "]")
                 i = j + 1
         else:
             out.append(re.escape(c))
