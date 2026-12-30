@@ -37,10 +37,20 @@ DEFAULT_WORKFLOWS_DIR = ".github/workflows"
 WRITE_ACTIONS = re.compile(
     r"git push|gh pr (comment|create|edit|review|merge)|gh issue (comment|create|edit)"
     r"|gh api [^\n]*(--method|-X) ?(POST|PATCH|PUT|DELETE)"
-    r"|gh api [^\n]*-F |gh release |actions/github-script"
+    r"|gh release |actions/github-script"
 )
-# A ${{ secrets.NAME }} reference, but not the read-only GITHUB_TOKEN.
-SECRET_REF = re.compile(r"\$\{\{\s*secrets\.(?!GITHUB_TOKEN\b)([A-Za-z0-9_]+)")
+# The arguments of one ``gh api`` command: up to an unquoted newline or operator.
+GH_API = re.compile(r"""\bgh api\b((?:'[^']*'|"(?:\\.|[^"\\])*"|>&|\\.|[^\n;&|'"\\])*)""")
+QUOTED = re.compile(r'''\'[^\']*\'|"(?:\\.|[^"\\])*"''')
+# A field makes ``gh api`` POST, unless the method is explicitly GET.
+FIELD_FLAG = re.compile(r"(?<!\S)(-[fF]|--field|--raw-field)")
+GET_METHOD = re.compile(r"""(?<!\S)(-X|--method)[ \t=]*["']?GET\b""")
+# The body of a ``${{ }}`` expression; a quoted string in it may contain ``}}``.
+EXPRESSION = re.compile(r"\$\{\{((?:'[^']*'|(?!\}\})[^'])*)\}\}")
+# secrets.NAME or secrets['NAME'], but not the read-only GITHUB_TOKEN.
+SECRET_REF = re.compile(
+    r"""(?<![\w.-])secrets\s*(?:\.\s*|\[\s*['"])(?!GITHUB_TOKEN\b)([A-Za-z0-9_]+)"""
+)
 # ``if:`` conditions that prove the step did not run on an untrusted fork push.
 FORK_GUARDS = (
     "github.event_name != 'pull_request'",
@@ -56,6 +66,26 @@ FORK_GUARDS = (
 def is_fork_aware(text: str) -> bool:
     """True if ``text`` contains any fork-aware ``if:`` guard."""
     return any(g in text for g in FORK_GUARDS)
+
+
+def _strings(node):
+    """Yield every string value in ``node``, as loaded (not re-serialised)."""
+    if isinstance(node, str):
+        yield node
+    elif isinstance(node, dict):
+        for value in node.values():
+            yield from _strings(value)
+    elif isinstance(node, list):
+        for value in node:
+            yield from _strings(value)
+
+
+def _sends_fields(text: str) -> bool:
+    """True if ``text`` has a ``gh api`` command that POSTs because of a field."""
+    return any(
+        FIELD_FLAG.search(QUOTED.sub('""', args)) and not GET_METHOD.search(args)
+        for args in GH_API.findall(text.replace("\\\n", " "))
+    )
 
 
 def validate_fork_safety(workflows_dir: str = DEFAULT_WORKFLOWS_DIR):
@@ -122,9 +152,16 @@ def _check_workflow(wf: Path):
             )
         }
         for step in steps:
-            blob = yaml.dump(step)
-            needs_write = bool(WRITE_ACTIONS.search(blob))
-            secrets = [m.group(1) for m in SECRET_REF.finditer(blob)]
+            texts = list(_strings(step))
+            needs_write = bool(WRITE_ACTIONS.search(yaml.dump(step))) or any(
+                _sends_fields(t) for t in texts
+            )
+            secrets = [
+                name
+                for t in texts
+                for expression in EXPRESSION.findall(t)
+                for name in SECRET_REF.findall(expression)
+            ]
             if not needs_write and not secrets:
                 continue
             cond = str(step.get("if", ""))

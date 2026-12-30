@@ -12,8 +12,11 @@ import importlib.util
 import os
 import sys
 import tempfile
+import textwrap
 import unittest
 from pathlib import Path
+
+import yaml
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
@@ -214,6 +217,71 @@ class TestForkSafety(unittest.TestCase):
             "      - run: git push https://x@github.com/o/r.git\n",
         )
         self.assertEqual(violations, [])
+
+    def check_step(self, step):
+        return self.check(
+            "step.yml",
+            "on: pull_request\n"
+            "permissions: {}\n"
+            "jobs:\n"
+            "  build:\n"
+            "    runs-on: ubuntu-latest\n"
+            "    steps:\n"
+            + textwrap.indent(yaml.safe_dump([step], sort_keys=False), "      "),
+        )
+
+    def test_gh_api_fields_are_writes(self):
+        url = "gh api repos/o/r/issues/1/comments"
+        long_url = "gh api repos/an-organisation/a-repository-with-a-long-name/issues/1/comments"
+        for run in (
+            f"{url} -f body=hi",
+            f"{url} -fbody=hi",
+            f"{url} -F body=@f",
+            f"{url} --raw-field body=hi",
+            f"{url} --field=body=hi",
+            f"{long_url} -f body=hi",
+            f"{url} \\\n  -f body=hi",
+            f"{url} --jq '.a | .b' -f body=hi",
+            f"gh api -X GET search/issues -f q=x\n{url} -f body=hi",
+        ):
+            with self.subTest(run=run):
+                violations = self.check_step({"run": run})
+                self.assertTrue(any("a write action" in v for v in violations))
+
+    def test_gh_api_reads_are_allowed(self):
+        for run in (
+            "gh api -X GET search/issues -f q=x",
+            "gh api search/issues --method GET --field q=x",
+            "gh api search/issues --method=GET --raw-field q=x",
+            "gh api -XGET search/issues \\\n  -F per_page=1",
+            "gh api repos/o/r && rm -f tmp",
+            "gh api repos/o/r | grep -F x",
+            "gh api repos/o/r --jq '.[] | \" -f \"'",
+        ):
+            with self.subTest(run=run):
+                self.assertEqual(self.check_step({"run": run}), [])
+
+    def test_secret_anywhere_in_expression_is_violation(self):
+        for value in (
+            "${{ inputs.t || secrets.TOKEN }}",
+            "${{ secrets['TOKEN'] }}",
+            '${{ secrets["TOKEN"] }}',
+            "${{ format('{{0}}', secrets.TOKEN) }}",
+            "${{ inputs.t || secrets[ 'TOKEN' ] }}",
+        ):
+            with self.subTest(value=value):
+                violations = self.check_step({"run": "echo", "env": {"T": value}})
+                self.assertTrue(any("secrets TOKEN " in v for v in violations))
+
+    def test_github_token_and_non_expressions_are_allowed(self):
+        for value in (
+            "${{ inputs.t || secrets.GITHUB_TOKEN }}",
+            "${{ secrets['GITHUB_TOKEN'] }}",
+            "${{ inputs.t }} secrets.TOKEN",
+        ):
+            with self.subTest(value=value):
+                self.assertEqual(
+                    self.check_step({"run": "echo", "env": {"T": value}}), [])
 
     def test_main_returns_exit_code(self):
         header = (
