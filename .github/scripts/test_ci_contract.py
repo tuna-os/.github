@@ -151,15 +151,12 @@ class TestCiContract(unittest.TestCase):
         violations, _ = self.run_contract(criteria)
         self.assertIn("no-step: build.yml:build has no step named 'Nonexistent Step'", violations)
 
-    def test_hard_disabled_job(self):
-        # if: "false" is a quoted string so the string-comparison hard-disabled
-        # check fires (bare `if: false` parses to the boolean False, which the
-        # `or ""` coercion turns into "" -- faithful to the extracted validator).
+    def check_job_if(self, if_line):
         self.write("build.yml",
                    "on: push\n"
                    "jobs:\n"
                    "  disabled:\n"
-                   "    if: \"false\"\n"
+                   f"{if_line}"
                    "    runs-on: ubuntu-latest\n"
                    "    steps:\n"
                    "      - name: anything\n"
@@ -176,7 +173,20 @@ class TestCiContract(unittest.TestCase):
             "          disabled: anything\n"
         )
         violations, _ = self.run_contract(criteria)
-        self.assertIn("hard-disabled: build.yml:disabled is hard-disabled", violations)
+        return violations
+
+    def test_hard_disabled_job(self):
+        # Unquoted `false` parses to the boolean False; the quoted and
+        # expression forms stay strings. All three disable the job.
+        for value in ("false", '"false"', "${{ false }}"):
+            with self.subTest(value=value):
+                self.assertIn("hard-disabled: build.yml:disabled is hard-disabled",
+                              self.check_job_if(f"    if: {value}\n"))
+
+    def test_enabled_job_is_not_hard_disabled(self):
+        for if_line in ("", "    if: true\n"):
+            with self.subTest(if_line=if_line):
+                self.assertEqual(self.check_job_if(if_line), [])
 
     def test_asserted_by_without_gates(self):
         self.write("build.yml", "on: push\n")

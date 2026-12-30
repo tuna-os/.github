@@ -149,7 +149,8 @@ A metric sets `pattern` or `command`, not both, and an integer `budget`.
 - **`pattern`** counts the matches in the files that git tracks. Binary
   files do not count.
   - `include` and `exclude` are globs. `**` matches zero or more
-    directories. `*` stays in one path segment. A glob without a `/`
+    directories. `*` stays in one path segment. `[!a]` matches one
+    character that is not `a` and not `/`. A glob without a `/`
     matches the file name at all depths. The default `include` is `**`.
   - `exclude-rust-tests = true` removes the code from the first inline
     `#[cfg(test)] mod name {` to the end of the file. It also skips the
