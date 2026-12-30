@@ -68,11 +68,12 @@ def run(fake, *argv):
 
 class ExternalReports(unittest.TestCase):
     def test_insiders_and_bots_are_not_external(self):
-        internal = {"hanthor", "teammate"}
+        internal = {*reports.ALWAYS_INTERNAL, "teammate"}
         self.assertTrue(reports.is_external(issue("stranger"), internal))
         self.assertTrue(reports.is_external(issue("past", "CONTRIBUTOR"), internal))
         for item in (
             issue("Hanthor"),
+            issue("castrojo", "CONTRIBUTOR"),
             issue("teammate"),
             issue("helper", "COLLABORATOR"),
             issue("x", "MEMBER"),
