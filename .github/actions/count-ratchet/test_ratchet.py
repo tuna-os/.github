@@ -102,6 +102,25 @@ class GlobTests(unittest.TestCase):
         self.assertTrue(g.match("a/b/c_test.go"))
         self.assertFalse(g.match("a/b/c.go"))
 
+    def test_negated_class(self):
+        g = ratchet.glob_to_regex("src/[!a]*.py")
+        self.assertTrue(g.match("src/b.py"))
+        self.assertFalse(g.match("src/a.py"))
+
+    def test_negated_class_stays_in_segment(self):
+        self.assertFalse(ratchet.glob_to_regex("src[!a]b.py").match("src/b.py"))
+        # A trailing "-" is literal and must not form a range with the "/" rule.
+        g = ratchet.glob_to_regex("src/[!a-].py")
+        self.assertTrue(g.match("src/b.py"))
+        self.assertFalse(g.match("src/-.py"))
+
+    def test_other_brackets_are_unchanged(self):
+        g = ratchet.glob_to_regex("src/[ab].py")
+        self.assertTrue(g.match("src/a.py"))
+        self.assertFalse(g.match("src/c.py"))
+        self.assertTrue(ratchet.glob_to_regex("src/[ab.py").match("src/[ab.py"))
+        self.assertTrue(ratchet.glob_to_regex("src/[!].py").match("src/!.py"))
+
 
 class RuleTests(unittest.TestCase):
     def setUp(self):
