@@ -102,7 +102,7 @@ def _check_criteria(criteria, workflows):
                     violations.append(f"{cid}: {wf} has no job {job_id!r}")
                     continue
                 cond = str(job.get("if") or "")
-                if cond.strip() in {"false", "${{ false }}"}:
+                if job.get("if") is False or cond.strip() in {"false", "${{ false }}"}:
                     violations.append(f"{cid}: {wf}:{job_id} is hard-disabled")
                 if blocking and job.get("continue-on-error"):
                     violations.append(f"{cid}: blocking gate {wf}:{job_id} has continue-on-error")
