@@ -508,6 +508,17 @@ class TestForkSafety(unittest.TestCase):
         "github.event.pull_request.head.repo.full_name != github.repository",
         "github.repository != github.event.pull_request.head.repo.full_name",
         "github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork",
+        "true == github.event.pull_request.head.repo.fork",
+        "false != github.event.pull_request.head.repo.fork",
+        "!(github.event.pull_request.head.repo.full_name == github.repository)",
+        "!(github.event.pull_request.head.repo.fork == false)",
+        "!(!github.event.pull_request.head.repo.fork)",
+        "${{ !(!(github.event.pull_request.head.repo.fork)) }}",
+        "(github.event.pull_request.head.repo.fork) == true",
+        "(github.event.pull_request.head.repo.fork == false) == false",
+        "!github.event.pull_request.head.repo.fork == false",
+        "!(contains(github.actor, 'bot') || !github.event.pull_request.head.repo.fork)",
+        "!(github.event['action'] == ')' || !github.event.pull_request.head.repo.fork)",
     )
     SAME_REPO = (
         "!github.event.pull_request.head.repo.fork",
@@ -518,6 +529,13 @@ class TestForkSafety(unittest.TestCase):
         "github.event.pull_request.head.repo.full_name == github.repository",
         "!(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork)",
         "!(github.event.pull_request.head.repo.full_name != github.repository)",
+        "true != github.event.pull_request.head.repo.fork",
+        "!(contains(github.actor, 'bot') || github.event.pull_request.head.repo.fork)",
+        "!(github.event['action'] == ')' || github.event.pull_request.head.repo.fork)",
+        "(github.event.pull_request.head.repo.fork) == false",
+        "!(!(!github.event.pull_request.head.repo.fork))",
+        "!startsWith(github.head_ref, format('{0}/', 'bot')) && "
+        "!(github.event.pull_request.head.repo.fork)",
     )
     SECRET_ENV = {"T": "${{ secrets.TOKEN }}"}
     FORK_FLAG = {"IS_FORK": "${{ github.event.pull_request.head.repo.fork }}"}
@@ -566,6 +584,14 @@ class TestForkSafety(unittest.TestCase):
                     {"if": "steps.pre.outputs.fork != 'true'", "run": "git push"},
                 ), [])
         self.assert_allowed({"run": "git push", "env": self.FORK_FLAG})
+        # A preflight that runs only on forks may set a skip flag.
+        for cond in self.FORK_ONLY:
+            with self.subTest(cond=cond):
+                self.assertEqual(self.check_job(
+                    "github.actor != 'x'",
+                    {"id": "pre", "if": cond, "run": 'echo "skip=true" >> "$GITHUB_OUTPUT"'},
+                    {"if": "steps.pre.outputs.skip != 'true'", "run": "git push"},
+                ), [])
 
     def test_main_returns_exit_code(self):
         header = (

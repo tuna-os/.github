@@ -281,12 +281,21 @@ jobs:
     uses: tuna-os/.github/.github/workflows/reusable-fork-safety.yml@fded0603d7e383990e8259141419fe6c1d641f41 # main
 ```
 
-**Notes.** A step is considered guarded if the job `if`, the step `if`, its
-`env`, or its `run` contains a fork guard such as
-`github.event_name != 'pull_request'`, `head.repo.fork`, or
-`steps.<id>.outputs` from a preflight job. `continue-on-error` on a step also
-disarms the check for that step, so a write in a `continue-on-error` step is not
-flagged — set `continue-on-error` deliberately.
+**Notes.** A step is considered guarded if the job `if` or the step `if`
+contains a fork guard such as `!github.event.pull_request.head.repo.fork`,
+`github.event.pull_request.head.repo.full_name == github.repository`
+(`head.repo.fork == false` and `!= true` also work) or
+`github.event_name != 'pull_request'`. A fork flag in the step's `env` or `run`,
+or a `steps.<id>.outputs` condition on a preflight step in the same job, also
+counts.
+
+A condition that selects forks is not a guard: `head.repo.fork` used positively
+(bare, `== true`, `!= false`) or `head.repo.full_name != github.repository`,
+including through `!(...)` or joined to another guard with `||`. A step under
+such a job or step condition is reported even with a fork flag or preflight
+output. A preflight step may itself run only on forks, for example to set a skip
+flag. `continue-on-error` on a step disarms the check for that step, so set it
+deliberately.
 
 ### reusable-lint.yml
 

@@ -80,32 +80,72 @@ FORK_GUARDS = (
     "IS_FORK",
     "no_r2_credentials",
 )
-# ``!( … )``: what it negates is not read as inverted.
-NEGATED_GROUP = re.compile(r"!\s*\([^()]*\)")
-# A reference to ``head.repo.fork``, with what is written around it.
-FORK_FLAG = re.compile(
-    r"(?P<before>(?:[=!]=|!)\s*)?(?<![\w.])[\w.]*head\.repo\.fork\b"
-    r"(?:\s*(?P<op>[=!]=)\s*(?P<value>true|false)\b)?"
+# The tokens of an ``if:`` expression. ``${{`` and ``}}`` are matched outside the
+# group, so they are dropped.
+TOKEN = re.compile(
+    r"""\$\{\{|\}\}|('[^']*'|&&|\|\||[=!<>]=|[!<>(),]"""
+    r"""|(?:[^\s'&|=!<>(),\[\]$}]|\[[^\]]*\])+)"""
 )
-# ``head.repo.full_name != github.repository``, in either order.
-OTHER_REPO = re.compile(
-    r"head\.repo\.full_name\s*!=\s*github\.repository\b"
-    r"|github\.repository\s*!=\s*[\w.]*head\.repo\.full_name\b"
-)
+# Binary operators, loosest first.
+PRECEDENCE = (("||",), ("&&",), ("==", "!="), ("<", "<=", ">", ">="))
+
+
+def _parse(tokens: list[str], level: int = 0):
+    """Parse ``tokens`` (next one last) into a name or an ``(op, *operands)`` tuple."""
+    if level < len(PRECEDENCE):
+        node = _parse(tokens, level + 1)
+        while tokens and tokens[-1] in PRECEDENCE[level]:
+            node = (tokens.pop(), node, _parse(tokens, level + 1))
+        return node
+    token = tokens.pop()
+    if token == "!":
+        return ("!", _parse(tokens, level))
+    if token == "(":
+        node = _parse(tokens)
+        tokens.pop()
+        return node
+    if tokens and tokens[-1] == "(":  # A function call: its result is unknown.
+        tokens.pop()
+        while tokens[-1] != ")":
+            if tokens[-1] == ",":
+                tokens.pop()
+            else:
+                _parse(tokens)
+        tokens.pop()
+        return ("call",)
+    return token
+
+
+def _selects_fork(node, negated: bool = False) -> bool:
+    """True if ``node``, under an odd number of ``!`` if ``negated``, picks forks."""
+    if isinstance(node, str):
+        return not negated and node.endswith("head.repo.fork")
+    op, *operands = node
+    if op == "!":
+        return _selects_fork(operands[0], not negated)
+    if op in ("||", "&&"):
+        return any(_selects_fork(o, negated) for o in operands)
+    if op not in ("==", "!="):
+        return False
+    for literal, other in (operands, operands[::-1]):
+        if literal in ("true", "false"):
+            # ``== false`` and ``!= true`` negate the other side.
+            flips = (op == "==") != (literal == "true")
+            return _selects_fork(other, negated != flips)
+    names = [o for o in operands if isinstance(o, str)]
+    other_repo = "github.repository" in names and any(
+        n.endswith("head.repo.full_name") for n in names
+    )
+    return other_repo and (op == "!=") != negated
 
 
 def is_inverted_guard(condition: str) -> bool:
     """True if the ``if:`` condition ``condition`` selects fork pull requests."""
-    condition = NEGATED_GROUP.sub(" ", condition)
-    for match in FORK_FLAG.finditer(condition):
-        before = (match["before"] or "").strip()
-        if before in ("==", "!="):
-            continue  # The right-hand side of a comparison: polarity unknown.
-        # Bare means ``== true``; a leading ``!`` flips whatever follows.
-        selects_fork = (match["op"] != "!=") == (match["value"] != "false")
-        if selects_fork != (before == "!"):
-            return True
-    return bool(OTHER_REPO.search(condition))
+    tokens = [t for t in TOKEN.findall(condition) if t][::-1]
+    try:
+        return bool(tokens) and _selects_fork(_parse(tokens))
+    except IndexError:  # Not an expression GitHub would run.
+        return False
 
 
 def is_fork_aware(text: str) -> bool:
@@ -303,8 +343,7 @@ def _check_workflow(wf: Path):
         aware_ids = {
             s.get("id") for s in steps
             if s.get("id") and is_fork_aware(
-                ("" if is_inverted_guard(str(s.get("if", ""))) else str(s.get("if", "")))
-                + yaml.dump(s.get("env") or {}) + str(s.get("run", ""))
+                str(s.get("if", "")) + yaml.dump(s.get("env") or {}) + str(s.get("run", ""))
             )
         }
         for step in steps:
