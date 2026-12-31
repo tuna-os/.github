@@ -78,6 +78,32 @@ FORK_GUARDS = (
     "IS_FORK",
     "no_r2_credentials",
 )
+# ``!( … )``: what it negates is not read as inverted.
+NEGATED_GROUP = re.compile(r"!\s*\([^()]*\)")
+# A reference to ``head.repo.fork``, with what is written around it.
+FORK_FLAG = re.compile(
+    r"(?P<before>(?:[=!]=|!)\s*)?(?<![\w.])[\w.]*head\.repo\.fork\b"
+    r"(?:\s*(?P<op>[=!]=)\s*(?P<value>true|false)\b)?"
+)
+# ``head.repo.full_name != github.repository``, in either order.
+OTHER_REPO = re.compile(
+    r"head\.repo\.full_name\s*!=\s*github\.repository\b"
+    r"|github\.repository\s*!=\s*[\w.]*head\.repo\.full_name\b"
+)
+
+
+def is_inverted_guard(condition: str) -> bool:
+    """True if the ``if:`` condition ``condition`` selects fork pull requests."""
+    condition = NEGATED_GROUP.sub(" ", condition)
+    for match in FORK_FLAG.finditer(condition):
+        before = (match["before"] or "").strip()
+        if before in ("==", "!="):
+            continue  # The right-hand side of a comparison: polarity unknown.
+        # Bare means ``== true``; a leading ``!`` flips whatever follows.
+        selects_fork = (match["op"] != "!=") == (match["value"] != "false")
+        if selects_fork != (before == "!"):
+            return True
+    return bool(OTHER_REPO.search(condition))
 
 
 def is_fork_aware(text: str) -> bool:
@@ -268,12 +294,15 @@ def _check_workflow(wf: Path):
     # 3. Each write/secret step must be guarded against forks.
     for job_id, job in jobs.items():
         job = job or {}
-        job_guard = is_fork_aware(str(job.get("if", "")))
+        job_cond = str(job.get("if", ""))
+        job_inverted = is_inverted_guard(job_cond)
+        job_guard = not job_inverted and is_fork_aware(job_cond)
         steps = job.get("steps") or []
         aware_ids = {
             s.get("id") for s in steps
             if s.get("id") and is_fork_aware(
-                str(s.get("if", "")) + yaml.dump(s.get("env") or {}) + str(s.get("run", ""))
+                ("" if is_inverted_guard(str(s.get("if", ""))) else str(s.get("if", "")))
+                + yaml.dump(s.get("env") or {}) + str(s.get("run", ""))
             )
         }
         for step in steps:
@@ -293,16 +322,21 @@ def _check_workflow(wf: Path):
             if not needs_write and not secrets:
                 continue
             cond = str(step.get("if", ""))
-            env_text = yaml.dump(step.get("env") or {})
-            step_text = cond + "\n" + env_text + "\n" + str(step.get("run", ""))
-            guarded_by_preflight = any(f"steps.{sid}.outputs" in cond for sid in aware_ids)
+            inverted = is_inverted_guard(cond)
             if (
                 job_guard
-                or guarded_by_preflight
-                or is_fork_aware(step_text)
+                or (not inverted and is_fork_aware(cond))
                 or step.get("continue-on-error")
             ):
                 continue
+            # A fork flag in ``env:`` or ``run:``, or a preflight output, does
+            # not excuse a condition that selects forks.
+            if not inverted and not job_inverted:
+                env_text = yaml.dump(step.get("env") or {})
+                step_text = env_text + "\n" + str(step.get("run", ""))
+                guarded_by_preflight = any(f"steps.{sid}.outputs" in cond for sid in aware_ids)
+                if guarded_by_preflight or is_fork_aware(step_text):
+                    continue
             what = "secrets " + ",".join(sorted(set(secrets))) if secrets else "a write action"
             violations.append(
                 f"{wf.name}: job {job_id!r} step {step.get('name', '?')!r} "
