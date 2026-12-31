@@ -230,6 +230,26 @@ class TestForkSafety(unittest.TestCase):
             + textwrap.indent(yaml.safe_dump([step], sort_keys=False), "      "),
         )
 
+    def test_gh_mutating_subcommands_are_writes(self):
+        for group, verbs in {
+            "pr": "close reopen ready lock unlock",
+            "issue": "close reopen delete lock unlock transfer pin unpin",
+            "label": "create edit delete",
+            "workflow": "run enable disable",
+        }.items():
+            for verb in verbs.split():
+                with self.subTest(command=f"gh {group} {verb}"):
+                    violations = self.check_step({"run": f"gh {group} {verb} 1"})
+                    self.assertTrue(any("a write action" in v for v in violations))
+
+    def test_gh_read_only_subcommands_are_allowed(self):
+        for command in (
+            "pr view", "pr list", "pr diff", "pr checks", "issue view",
+            "issue list", "label list", "workflow view", "workflow list",
+        ):
+            with self.subTest(command=command):
+                self.assertEqual(self.check_step({"run": f"gh {command} 1"}), [])
+
     def test_gh_api_fields_are_writes(self):
         url = "gh api repos/o/r/issues/1/comments"
         long_url = "gh api repos/an-organisation/a-repository-with-a-long-name/issues/1/comments"
