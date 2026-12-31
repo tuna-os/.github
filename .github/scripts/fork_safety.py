@@ -27,6 +27,7 @@ import sys
 from pathlib import Path
 
 import yaml
+from shell_words import EXPRESSION, SHELLS, shell_commands, split_substitutions
 from workflow_introspector import get_triggers, load_workflow
 
 DEFAULT_WORKFLOWS_DIR = ".github/workflows"
@@ -37,10 +38,36 @@ DEFAULT_WORKFLOWS_DIR = ".github/workflows"
 WRITE_ACTIONS = re.compile(
     r"git push|gh pr (comment|create|edit|review|merge)|gh issue (comment|create|edit)"
     r"|gh api [^\n]*(--method|-X) ?(POST|PATCH|PUT|DELETE)"
-    r"|gh api [^\n]*-F |gh release |actions/github-script"
+    r"|gh release |actions/github-script"
 )
-# A ${{ secrets.NAME }} reference, but not the read-only GITHUB_TOKEN.
-SECRET_REF = re.compile(r"\$\{\{\s*secrets\.(?!GITHUB_TOKEN\b)([A-Za-z0-9_]+)")
+# A ``-F`` written after ``gh api`` on one line is a write, whatever the parser
+# makes of it, unless that line sets the method to GET.
+FIELD_LINE = re.compile(r"gh api [^\n]*-F ")
+EXPLICIT_GET = re.compile(r"""(?:(?<![\w-])-i*X|--method)["']?[ =]*["']?GET\b""")
+# The ``gh api`` flags that take a value; the first group puts it in the body.
+BODY_FLAGS = {"-f", "-F", "--field", "--raw-field", "--input"}
+VALUE_FLAGS = BODY_FLAGS | {
+    "-X", "--method", "-H", "--header", "-q", "--jq", "-t", "--template",
+    "-p", "--preview", "--hostname", "--cache",
+}
+WRITE_METHODS = {"POST", "PATCH", "PUT", "DELETE"}
+# The start of a ``${X:-word}`` or ``${X/y/word}`` expansion, up to the word it
+# may put on the command line. ``${X:?message}`` and ``${X#pattern}`` put none.
+OPERATOR = re.compile(r"\$\{!?[\w@*]+(?:\[[^]]*\])?(?::?[-=+]|//?[^/}]*/)")
+# Commands whose arguments are their output.
+PRINTERS = {"echo", "printf"}
+GH_API = re.compile(r"\bgh\s+api\s")
+# Commands, besides shells, ``eval``, ``ssh`` and ``*retry*``, that run an argument.
+RUNNERS = {"su", "runuser", "flock", "watch"}
+# The ``with:`` inputs of actions that are shell scripts.
+SCRIPT_INPUTS = {"run", "script", "command", "on_retry_command", "new_command_on_retry"}
+# secrets.NAME or secrets['NAME'], but not the read-only GITHUB_TOKEN. A string
+# literal is matched first (no group) so that its text is not read as a reference.
+SECRET_REF = re.compile(
+    r"""(?<![\w.-])secrets\s*(?:\.\s*|\[\s*['"])(?!GITHUB_TOKEN\b)([A-Za-z0-9_]+)"""
+    r"""|'[^']*'""",
+    re.IGNORECASE,
+)
 # ``if:`` conditions that prove the step did not run on an untrusted fork push.
 FORK_GUARDS = (
     "github.event_name != 'pull_request'",
@@ -56,6 +83,134 @@ FORK_GUARDS = (
 def is_fork_aware(text: str) -> bool:
     """True if ``text`` contains any fork-aware ``if:`` guard."""
     return any(g in text for g in FORK_GUARDS)
+
+
+def _strings(node):
+    """Yield every string value in ``node``, as loaded (not re-serialised)."""
+    if isinstance(node, str):
+        yield node
+    elif isinstance(node, dict):
+        for value in node.values():
+            yield from _strings(value)
+    elif isinstance(node, list):
+        for value in node:
+            yield from _strings(value)
+
+
+def _scripts(step: dict):
+    """Yield the strings of ``step`` that a shell runs."""
+    inputs = step.get("with")
+    candidates = [step.get("run")]
+    if isinstance(inputs, dict):
+        candidates += [value for key, value in inputs.items() if key in SCRIPT_INPUTS]
+    yield from (c for c in candidates if isinstance(c, str))
+
+
+def _handed_on(words: list[str]):
+    """Yield the arguments of a command that another shell may run."""
+    for i, word in enumerate(words):
+        name, args = word.rsplit("/", 1)[-1], words[i + 1:]
+        if name == "eval":
+            yield " ".join(a for a in args if a != "--")
+        elif name == "ssh":
+            yield from args
+            yield " ".join(args)
+        elif name in SHELLS:
+            here = any(a.startswith("<<<") for a in args)
+            if here or any(re.fullmatch(r"-[A-Za-z]*c[A-Za-z]*", a) for a in args):
+                yield from (a.removeprefix("<<<") for a in args)
+        elif name in RUNNERS or re.fullmatch(r"(?!-)[\w.-]*retry[\w.-]*", name):
+            yield from args
+
+
+def _field_line(text: str) -> bool:
+    """True if a line of ``text`` matches ``FIELD_LINE`` and does not set GET."""
+    return any(
+        FIELD_LINE.search(line) and not EXPLICIT_GET.search(line)
+        for line in text.split("\n")
+    )
+
+
+def _api_writes(script: str, body_flags=BODY_FLAGS) -> bool:
+    """True if the shell script ``script`` has a ``gh api`` command that writes."""
+    for words in shell_commands(script):
+        for i, word in enumerate(words):
+            if word.rsplit("/", 1)[-1] == "gh" and words[i + 1:i + 2] == ["api"]:
+                if _writes(words[i + 2:], body_flags):
+                    return True
+            if _quoted_writes(word, script):
+                return True
+        for inner in _handed_on(words):
+            if inner != script and _api_writes(inner, body_flags):
+                return True
+    return False
+
+
+def _quoted_writes(text: str, parent: str | None = None) -> bool:
+    """True if ``text``, which may never be run, holds ``gh api`` with ``-F``.
+
+    A command kept in a variable or a file is run later. Only ``-F`` counts
+    here: it was reported wherever it stood, and ``-f`` in prose must not be.
+    """
+    return any(
+        text[m.start():] != parent and _api_writes(text[m.start():], {"-F"})
+        for m in GH_API.finditer(text)
+    )
+
+
+def _expanded_flag(arg: str, body_flags) -> bool:
+    """True if an expansion or expression in ``arg`` may supply a body flag.
+
+    That is a flag in the word of a ``${X:+word}``, in a string of a ``${{ }}``
+    expression, or printed by a substitution. A flag of another command in a
+    substitution, such as ``cut -f7``, is that command's own.
+    """
+    short = "".join(f[1] for f in body_flags if not f.startswith("--"))
+    alternatives = [rf"-i*[{short}]"]
+    alternatives += [rf"{f}(?![\w-])" for f in body_flags if f.startswith("--")]
+    flag = re.compile(rf"""(?<![^\s"'])(?:{"|".join(alternatives)})""")
+    text, commands = split_substitutions(arg)
+    supplied = [
+        literal
+        for expression in EXPRESSION.findall(text)
+        for literal in re.findall(r"'([^']*)'", expression)
+    ]
+    text = EXPRESSION.sub(" ", text)
+    supplied += [text[m.end():].split("}")[0] for m in OPERATOR.finditer(text)]
+    for words in commands:
+        printer = next((i for i, w in enumerate(words) if w in PRINTERS), None)
+        if printer is not None:
+            supplied += words[printer + 1:]
+    return any(flag.search(s) for s in supplied)
+
+
+def _writes(args, body_flags) -> bool:
+    """True if ``gh api`` with these arguments sends anything but a read.
+
+    An explicit method decides. Without one, a field or ``--input`` makes it POST.
+    """
+    method, has_body = None, False
+    rest = iter(args)
+    for arg in rest:
+        if arg.startswith("--"):
+            flag, equals, value = arg.partition("=")
+        else:
+            # ``-i`` takes no value, so other short flags may follow it: ``-if``.
+            short = re.match(r"-i*([A-Za-z])(.*)", arg, re.DOTALL)
+            if not short:
+                has_body = has_body or _expanded_flag(arg, body_flags)
+                continue
+            flag, value = "-" + short[1], short[2].removeprefix("=")
+            equals = value
+        if flag not in VALUE_FLAGS:
+            continue
+        if not equals:
+            value = next(rest, "")
+        if flag in ("-X", "--method"):
+            method = value.upper()
+        elif flag in body_flags:
+            has_body = True
+    return method in WRITE_METHODS or (has_body and method != "GET")
 
 
 def validate_fork_safety(workflows_dir: str = DEFAULT_WORKFLOWS_DIR):
@@ -122,9 +277,19 @@ def _check_workflow(wf: Path):
             )
         }
         for step in steps:
-            blob = yaml.dump(step)
-            needs_write = bool(WRITE_ACTIONS.search(blob))
-            secrets = [m.group(1) for m in SECRET_REF.finditer(blob)]
+            texts = list(_strings(step))
+            needs_write = (
+                bool(WRITE_ACTIONS.search(yaml.dump(step)))
+                or any(_api_writes(t) for t in _scripts(step))
+                or any(_quoted_writes(t) or _field_line(t) for t in texts)
+            )
+            secrets = [
+                name
+                for t in texts
+                for expression in EXPRESSION.findall(t)
+                for name in SECRET_REF.findall(expression)
+                if name
+            ]
             if not needs_write and not secrets:
                 continue
             cond = str(step.get("if", ""))

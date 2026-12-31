@@ -3,8 +3,8 @@ description: >-
   Verifies that every pull_request workflow survives execution from a fork: it
   declares explicit permissions, avoids pull_request_target, and guards every
   write/secret step against untrusted fork code. The validator and its YAML
-  loading live in .github/scripts (fork_safety.py + workflow_introspector.py)
-  and travel with this action, so the calling repository never carries a copy
+  loading live in .github/scripts (fork_safety.py, shell_words.py and
+  workflow_introspector.py) and travel with this action, so the calling repository never carries a copy
   that can drift. Reusable-workflow rule: a `run:` step in a workflow_call job
   runs against the CALLER's checkout, so the script is reached by full path
   (github.action_path) so GitHub checks out the hosting repo.
