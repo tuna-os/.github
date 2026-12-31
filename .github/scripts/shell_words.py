@@ -17,7 +17,7 @@ ANSI_STRING = re.compile(r"\$'((?:\\.|[^'\\])*)'", re.DOTALL)
 UNKNOWN = "$()"
 SHELLS = {"bash", "sh", "zsh", "dash", "ksh"}
 # A command with one of these words may run its here-document.
-HEREDOC_RUNNERS = SHELLS | {"ssh", "stdin"}
+HEREDOC_RUNNERS = SHELLS | {"ssh", "stdin", "su", "runuser"}
 # Words after which ``case`` or ``esac`` still starts a command.
 KEYWORDS = {"if", "then", "else", "elif", "while", "until", "do", "!", "{"}
 # A ``${`` whose operand is a default or message: in quotes, ``'`` is literal there.

@@ -40,6 +40,10 @@ WRITE_ACTIONS = re.compile(
     r"|gh api [^\n]*(--method|-X) ?(POST|PATCH|PUT|DELETE)"
     r"|gh release |actions/github-script"
 )
+# A ``-F`` written after ``gh api`` on one line is a write, whatever the parser
+# makes of it, unless that line sets the method to GET.
+FIELD_LINE = re.compile(r"gh api [^\n]*-F ")
+EXPLICIT_GET = re.compile(r"""(?:(?<![\w-])-i*X|--method)["']?[ =]*["']?GET\b""")
 # The ``gh api`` flags that take a value; the first group puts it in the body.
 BODY_FLAGS = {"-f", "-F", "--field", "--raw-field", "--input"}
 VALUE_FLAGS = BODY_FLAGS | {
@@ -117,6 +121,14 @@ def _handed_on(words: list[str]):
                 yield from (a.removeprefix("<<<") for a in args)
         elif name in RUNNERS or re.fullmatch(r"(?!-)[\w.-]*retry[\w.-]*", name):
             yield from args
+
+
+def _field_line(text: str) -> bool:
+    """True if a line of ``text`` matches ``FIELD_LINE`` and does not set GET."""
+    return any(
+        FIELD_LINE.search(line) and not EXPLICIT_GET.search(line)
+        for line in text.split("\n")
+    )
 
 
 def _api_writes(script: str, body_flags=BODY_FLAGS) -> bool:
@@ -269,7 +281,7 @@ def _check_workflow(wf: Path):
             needs_write = (
                 bool(WRITE_ACTIONS.search(yaml.dump(step)))
                 or any(_api_writes(t) for t in _scripts(step))
-                or any(_quoted_writes(t) for t in texts)
+                or any(_quoted_writes(t) or _field_line(t) for t in texts)
             )
             secrets = [
                 name

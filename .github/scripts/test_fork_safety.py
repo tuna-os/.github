@@ -375,6 +375,30 @@ class TestForkSafety(unittest.TestCase):
                 f'bash -c "{url} $(echo {field})"',
             )
 
+    def test_field_on_the_gh_api_line_is_a_write(self):
+        # The line match catches what the parser does not follow.
+        url = "gh api repos/o/r/issues/1/comments"
+        self.assert_writes(*(f"{url} {rest}" for rest in (
+            '${X:+-H "Accept: ${T}" -F a=b}',
+            "$(/bin/echo -F a=b)",
+            "$(/usr/bin/printf -- '-F a=b')",
+            "--paginate${X:+ -F a=b}",
+            "-i${X:+ -F a=b}",
+            "-H x${X:+ -F a=b}",
+            "--silent$([ -n x ] && echo ' -F a=b')",
+        )))
+        # A GET on another line of the script does not excuse it, even where
+        # the YAML dump of the step puts both lines on one.
+        self.assert_writes(f"\tgh api -X GET x\n\t{url} $(/bin/echo -F a=b)")
+
+    def test_here_documents_run_by_su_are_writes(self):
+        call = "gh api repos/o/r/issues/1/comments -f a=b"
+        self.assert_writes(
+            f"su <<EOF\n{call}\nEOF",
+            f"runuser -u nobody <<EOF\n{call}\nEOF",
+            f"cat <<EOF | sudo su\n{call}\nEOF",
+        )
+
     def test_expansions_that_supply_no_flag_are_allowed(self):
         url = "gh api repos/o/r/issues"
         self.assert_allowed(*({"run": run} for run in (
@@ -411,7 +435,6 @@ class TestForkSafety(unittest.TestCase):
             "gh api search/issues --method=GET --raw-field q=x",
             "gh api -XGET search/issues \\\n  -F per_page=1",
             "gh api repos/o/r && rm -f tmp",
-            "gh api repos/o/r | grep -F x",
             "gh api repos/o/r --jq '.[] | \" -f \"'",
             "gh api repos/o/r # add -f later",
             'n="$(gh api repos/o/r)"\necho "use -f here"',
