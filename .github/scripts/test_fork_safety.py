@@ -499,6 +499,100 @@ class TestForkSafety(unittest.TestCase):
                 self.assertEqual(
                     self.check_step({"run": "echo", "env": {"T": value}}), [])
 
+    FORK_ONLY = (
+        "github.event.pull_request.head.repo.fork",
+        "${{ github.event.pull_request.head.repo.fork }}",
+        "github.event.pull_request.head.repo.fork == true",
+        "github.event.pull_request.head.repo.fork != false",
+        "github.event.pull_request.head.repo.fork && github.actor != 'x'",
+        "github.event.pull_request.head.repo.full_name != github.repository",
+        "github.repository != github.event.pull_request.head.repo.full_name",
+        "github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork",
+        "true == github.event.pull_request.head.repo.fork",
+        "false != github.event.pull_request.head.repo.fork",
+        "!(github.event.pull_request.head.repo.full_name == github.repository)",
+        "!(github.event.pull_request.head.repo.fork == false)",
+        "!(!github.event.pull_request.head.repo.fork)",
+        "${{ !(!(github.event.pull_request.head.repo.fork)) }}",
+        "(github.event.pull_request.head.repo.fork) == true",
+        "(github.event.pull_request.head.repo.fork == false) == false",
+        "!github.event.pull_request.head.repo.fork == false",
+        "!(contains(github.actor, 'bot') || !github.event.pull_request.head.repo.fork)",
+        "!(github.event['action'] == ')' || !github.event.pull_request.head.repo.fork)",
+    )
+    SAME_REPO = (
+        "!github.event.pull_request.head.repo.fork",
+        "${{ !github.event.pull_request.head.repo.fork }}",
+        "github.event.pull_request.head.repo.fork == false",
+        "false == github.event.pull_request.head.repo.fork",
+        "github.event.pull_request.head.repo.fork != true",
+        "github.event.pull_request.head.repo.full_name == github.repository",
+        "!(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork)",
+        "!(github.event.pull_request.head.repo.full_name != github.repository)",
+        "true != github.event.pull_request.head.repo.fork",
+        "!(contains(github.actor, 'bot') || github.event.pull_request.head.repo.fork)",
+        "!(github.event['action'] == ')' || github.event.pull_request.head.repo.fork)",
+        "(github.event.pull_request.head.repo.fork) == false",
+        "!(!(!github.event.pull_request.head.repo.fork))",
+        "!startsWith(github.head_ref, format('{0}/', 'bot')) && "
+        "!(github.event.pull_request.head.repo.fork)",
+    )
+    SECRET_ENV = {"T": "${{ secrets.TOKEN }}"}
+    FORK_FLAG = {"IS_FORK": "${{ github.event.pull_request.head.repo.fork }}"}
+
+    def check_job(self, condition, *steps):
+        job = {"runs-on": "ubuntu-latest", "if": condition, "steps": list(steps)}
+        return self.check(
+            "job.yml",
+            "on: pull_request\npermissions: {}\n"
+            + yaml.safe_dump({"jobs": {"build": job}}, sort_keys=False),
+        )
+
+    def test_inverted_step_condition_is_violation(self):
+        for cond in self.FORK_ONLY:
+            for step in (
+                {"if": cond, "run": "git push"},
+                {"if": cond, "run": "echo", "env": self.SECRET_ENV},
+                # A fork flag beside it does not make a fork-only step safe.
+                {"if": cond, "run": "git push", "env": self.FORK_FLAG},
+            ):
+                with self.subTest(step=step):
+                    self.assertEqual(len(self.check_step(step)), 1)
+
+    def test_inverted_job_condition_is_violation(self):
+        for cond in self.FORK_ONLY:
+            for step in ({"run": "git push"}, {"run": "git push", "env": self.FORK_FLAG}):
+                with self.subTest(cond=cond, step=step):
+                    self.assertEqual(len(self.check_job(cond, step)), 1)
+
+    def test_same_repo_conditions_are_allowed(self):
+        for cond in self.SAME_REPO:
+            with self.subTest(cond=cond):
+                self.assert_allowed({"if": cond, "run": "git push"})
+                self.assertEqual(self.check_job(cond, {"run": "git push"}), [])
+
+    def test_preflight_fork_flags_are_allowed(self):
+        run = 'echo "fork=${{ github.event.pull_request.head.repo.fork }}" >> "$GITHUB_OUTPUT"'
+        for preflight in (
+            {"id": "pre", "run": run},
+            {"id": "pre", "run": "./check.sh", "env": self.FORK_FLAG},
+        ):
+            with self.subTest(preflight=preflight):
+                self.assertEqual(self.check_job(
+                    "github.actor != 'x'",
+                    preflight,
+                    {"if": "steps.pre.outputs.fork != 'true'", "run": "git push"},
+                ), [])
+        self.assert_allowed({"run": "git push", "env": self.FORK_FLAG})
+        # A preflight that runs only on forks may set a skip flag.
+        for cond in self.FORK_ONLY:
+            with self.subTest(cond=cond):
+                self.assertEqual(self.check_job(
+                    "github.actor != 'x'",
+                    {"id": "pre", "if": cond, "run": 'echo "skip=true" >> "$GITHUB_OUTPUT"'},
+                    {"if": "steps.pre.outputs.skip != 'true'", "run": "git push"},
+                ), [])
+
     def test_main_returns_exit_code(self):
         header = (
             "on: pull_request\npermissions:\n  contents: read\njobs:\n  b:\n"

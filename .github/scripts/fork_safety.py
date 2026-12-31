@@ -80,6 +80,72 @@ FORK_GUARDS = (
     "IS_FORK",
     "no_r2_credentials",
 )
+# The tokens of an ``if:`` expression. ``${{`` and ``}}`` are matched outside the
+# group, so they are dropped.
+TOKEN = re.compile(
+    r"""\$\{\{|\}\}|('[^']*'|&&|\|\||[=!<>]=|[!<>(),]"""
+    r"""|(?:[^\s'&|=!<>(),\[\]$}]|\[[^\]]*\])+)"""
+)
+# Binary operators, loosest first.
+PRECEDENCE = (("||",), ("&&",), ("==", "!="), ("<", "<=", ">", ">="))
+
+
+def _parse(tokens: list[str], level: int = 0):
+    """Parse ``tokens`` (next one last) into a name or an ``(op, *operands)`` tuple."""
+    if level < len(PRECEDENCE):
+        node = _parse(tokens, level + 1)
+        while tokens and tokens[-1] in PRECEDENCE[level]:
+            node = (tokens.pop(), node, _parse(tokens, level + 1))
+        return node
+    token = tokens.pop()
+    if token == "!":
+        return ("!", _parse(tokens, level))
+    if token == "(":
+        node = _parse(tokens)
+        tokens.pop()
+        return node
+    if tokens and tokens[-1] == "(":  # A function call: its result is unknown.
+        tokens.pop()
+        while tokens[-1] != ")":
+            if tokens[-1] == ",":
+                tokens.pop()
+            else:
+                _parse(tokens)
+        tokens.pop()
+        return ("call",)
+    return token
+
+
+def _selects_fork(node, negated: bool = False) -> bool:
+    """True if ``node``, under an odd number of ``!`` if ``negated``, picks forks."""
+    if isinstance(node, str):
+        return not negated and node.endswith("head.repo.fork")
+    op, *operands = node
+    if op == "!":
+        return _selects_fork(operands[0], not negated)
+    if op in ("||", "&&"):
+        return any(_selects_fork(o, negated) for o in operands)
+    if op not in ("==", "!="):
+        return False
+    for literal, other in (operands, operands[::-1]):
+        if literal in ("true", "false"):
+            # ``== false`` and ``!= true`` negate the other side.
+            flips = (op == "==") != (literal == "true")
+            return _selects_fork(other, negated != flips)
+    names = [o for o in operands if isinstance(o, str)]
+    other_repo = "github.repository" in names and any(
+        n.endswith("head.repo.full_name") for n in names
+    )
+    return other_repo and (op == "!=") != negated
+
+
+def is_inverted_guard(condition: str) -> bool:
+    """True if the ``if:`` condition ``condition`` selects fork pull requests."""
+    tokens = [t for t in TOKEN.findall(condition) if t][::-1]
+    try:
+        return bool(tokens) and _selects_fork(_parse(tokens))
+    except IndexError:  # Not an expression GitHub would run.
+        return False
 
 
 def is_fork_aware(text: str) -> bool:
@@ -270,7 +336,9 @@ def _check_workflow(wf: Path):
     # 3. Each write/secret step must be guarded against forks.
     for job_id, job in jobs.items():
         job = job or {}
-        job_guard = is_fork_aware(str(job.get("if", "")))
+        job_cond = str(job.get("if", ""))
+        job_inverted = is_inverted_guard(job_cond)
+        job_guard = not job_inverted and is_fork_aware(job_cond)
         steps = job.get("steps") or []
         aware_ids = {
             s.get("id") for s in steps
@@ -295,16 +363,21 @@ def _check_workflow(wf: Path):
             if not needs_write and not secrets:
                 continue
             cond = str(step.get("if", ""))
-            env_text = yaml.dump(step.get("env") or {})
-            step_text = cond + "\n" + env_text + "\n" + str(step.get("run", ""))
-            guarded_by_preflight = any(f"steps.{sid}.outputs" in cond for sid in aware_ids)
+            inverted = is_inverted_guard(cond)
             if (
                 job_guard
-                or guarded_by_preflight
-                or is_fork_aware(step_text)
+                or (not inverted and is_fork_aware(cond))
                 or step.get("continue-on-error")
             ):
                 continue
+            # A fork flag in ``env:`` or ``run:``, or a preflight output, does
+            # not excuse a condition that selects forks.
+            if not inverted and not job_inverted:
+                env_text = yaml.dump(step.get("env") or {})
+                step_text = env_text + "\n" + str(step.get("run", ""))
+                guarded_by_preflight = any(f"steps.{sid}.outputs" in cond for sid in aware_ids)
+                if guarded_by_preflight or is_fork_aware(step_text):
+                    continue
             what = "secrets " + ",".join(sorted(set(secrets))) if secrets else "a write action"
             violations.append(
                 f"{wf.name}: job {job_id!r} step {step.get('name', '?')!r} "
