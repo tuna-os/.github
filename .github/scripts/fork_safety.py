@@ -36,7 +36,9 @@ DEFAULT_WORKFLOWS_DIR = ".github/workflows"
 # pull_request-from-fork step running any of these with the (read-only, secretless)
 # fork token is the failure mode the check guards against.
 WRITE_ACTIONS = re.compile(
-    r"git push|gh pr (comment|create|edit|review|merge)|gh issue (comment|create|edit)"
+    r"git push|gh pr (comment|create|edit|review|merge|close|reopen|ready|lock|unlock)"
+    r"|gh issue (comment|create|edit|close|reopen|delete|lock|unlock|transfer|pin|unpin)"
+    r"|gh label (create|edit|delete)|gh workflow (run|enable|disable)"
     r"|gh api [^\n]*(--method|-X) ?(POST|PATCH|PUT|DELETE)"
     r"|gh release |actions/github-script"
 )
