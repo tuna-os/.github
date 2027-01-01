@@ -227,3 +227,33 @@ Hive with nothing available to take.
   canonicalisation, account-recovery, and sec-check findings: shape the
   issue, flag the risk, and stop. No auto-merge, no implementation PR
   without explicit human direction.
+
+### Feeding hive-lite (reef / school spokes)
+
+hive-lite is the single-binary factory now working tuna-os (full protocol:
+tuna-os/hive#381). Its governor feeds on **`hive-lite/actionable`**;
+intake triage promotes to `stage/010-actionable`. Until that seam is
+unified, a promoted issue carries **both** labels, plus
+`approved-direction` (human-only, as above) and `hive-pause/reef` or
+`hive-pause/school` for its spoke. Claims and stages live in hive-lite's
+SQLite, not on the forge — absence of claim labels does not mean unclaimed;
+check for an open `hive-lite/*` PR before touching an issue.
+
+- **Shape the unit hive-lite can incorporate:** one bounded repo-local
+  change, checkable evidence (file:line / commit / PR / check links —
+  host or service claims escalate), a "Done when" a reviewer can verify
+  naming the test or command, scope/out-of-scope, dependencies. No
+  workflow-file edits (deny path), secrets, hardware, or publish steps in
+  an actionable unit; split those out. Slice big work: partial PRs
+  (`Refs #N`) auto-start the next part.
+- **Pace the funnel:** admission is capped (3 open PRs, 5 queued per
+  repo). Keep at most 5 unstarted actionable issues per repo; hold the
+  rest shaped-but-unpromoted. Dedupe open and closed before filing;
+  automated filers use a body marker, comment on repeat, auto-close on
+  success.
+- **Red CI is hive-lite's.** Fix rounds, conflicts, and decider rulings
+  are its pipeline. Do not rerun, dig into, or push to its PR branches;
+  add evidence as an issue comment if you have it, and report outcomes.
+  `hive-lite/needs-human` means frozen for a person: a maintainer comment
+  is the answer, removing the label is the retry signal — do neither
+  without new evidence or James's word.
