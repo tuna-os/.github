@@ -61,7 +61,9 @@
         "digest"
       ],
       "minimumReleaseAge": null,
-      "automerge": false
+      "automerge": false,
+      "groupName": "registry image digests",
+      "groupSlug": "registry-image-digests"
     },
     {
       "description": "Major updates merge themselves too, once every check on the PR passes (James, Dec 17 2026, reversing the major half of tuna-os/.github#12). This is the one place major auto-merge is set: a repo holds a risky package back with a scoped rule (enabled: false), and a repo's own renovate.json must not add automerge for majors, so turning this off here turns it off everywhere.",

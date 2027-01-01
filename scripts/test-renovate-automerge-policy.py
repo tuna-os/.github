@@ -239,6 +239,14 @@ def main() -> int:
             failures.append(
                 "  - custom-regex image digest updates must set minimumReleaseAge to null"
             )
+        # throttle.json groups every non-major update, and one held member
+        # turns automerge off for the whole grouped PR.
+        if rule.get("groupName") in (None, "", "all non-major dependencies"):
+            failures.append(
+                "  - custom-regex image digest updates must set their own groupName"
+            )
+        if not rule.get("groupSlug"):
+            failures.append("  - custom-regex image digest updates must set a groupSlug")
 
     go_line_rule = {
         "description": (
