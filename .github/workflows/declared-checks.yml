@@ -33,7 +33,7 @@ jobs:
         with:
           repository: tuna-os/.github
           # Update this ref whenever the locked lint-tool manifest changes.
-          ref: 92f9e1b0833f1b6e6b9ae91d0f6bffe012ba6233
+          ref: ed147dcbff8a2c66a75468302c8b322c91ef1c16
           path: declared-checks-tools-lockfile
           sparse-checkout: .github/workflows/declared-checks-tools
           persist-credentials: false

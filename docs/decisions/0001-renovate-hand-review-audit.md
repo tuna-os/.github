@@ -30,6 +30,14 @@ is held for hand review, gets its own group (`registry image digests`). Before,
 `throttle.json` put these digests in `all non-major dependencies`, and one held
 member turned automerge off for the whole grouped PR.
 
+The hold and the group also cover the `dockerfile` and `github-actions` copies
+of those references (`Containerfile*` base images, and workflow `container:` and
+service images). Renovate's built-in managers read them as well as the custom
+regex manager. Without the hold, the built-in copy would stay in the non-major
+group and automerge the digest that is held for review, and a second PR would
+edit the same line. Digests in files the custom manager does not read, such as a
+`Dockerfile`, are not newly held.
+
 - This does **not** unblock any of the six PRs. It removes the same failure mode
   for the shared preset's own held rule.
 - Other updates that were grouped with a held registry digest now automerge once
