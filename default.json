@@ -61,7 +61,29 @@
         "digest"
       ],
       "minimumReleaseAge": null,
-      "automerge": false
+      "automerge": false,
+      "groupName": "registry image digests",
+      "groupSlug": "registry-image-digests"
+    },
+    {
+      "description": "The dockerfile and github-actions managers read some of the same image references as the custom regex manager. Hold their copy in the same group, or it merges the digest the rule above holds. matchFileNames follows that manager's file patterns, so digests in other files, such as a Dockerfile, stay routine.",
+      "matchManagers": [
+        "dockerfile",
+        "github-actions"
+      ],
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchUpdateTypes": [
+        "digest"
+      ],
+      "matchFileNames": [
+        "**/.github/workflows/**",
+        "Containerfile*"
+      ],
+      "automerge": false,
+      "groupName": "registry image digests",
+      "groupSlug": "registry-image-digests"
     },
     {
       "description": "Major updates merge themselves too, once every check on the PR passes (James, Dec 17 2026, reversing the major half of tuna-os/.github#12). This is the one place major auto-merge is set: a repo holds a risky package back with a scoped rule (enabled: false), and a repo's own renovate.json must not add automerge for majors, so turning this off here turns it off everywhere.",

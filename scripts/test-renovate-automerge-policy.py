@@ -134,6 +134,39 @@ OWNER_CASES: list[tuple[str, str, list[str]]] = [
 ]
 
 
+def digest_policy(preset: dict, manager: str, package_file: str) -> tuple:
+    """Return (automerge, groupName, groupSlug) for a docker digest update.
+
+    Applies the preset's own packageRules in order, as Renovate does: a later
+    matching rule wins. It knows only the matchers those rules use for images.
+    """
+    update = {
+        "matchManagers": manager,
+        "matchDatasources": "docker",
+        "matchUpdateTypes": "digest",
+    }
+    result: dict = {}
+    for rule in preset.get("packageRules", []):
+        matchers = [key for key in rule if key.startswith("match")]
+        if all(
+            any(glob_match(glob, package_file) for glob in rule[key])
+            if key == "matchFileNames"
+            else update.get(key) in rule[key]
+            for key in matchers
+        ):
+            result.update(rule)
+    return tuple(result.get(key) for key in ("automerge", "groupName", "groupSlug"))
+
+
+def glob_match(glob: str, path: str) -> bool:
+    """Match a path as Renovate does for the globs the preset uses."""
+    pattern = "".join(
+        {"**/": "(?:.*/)?", "**": ".*", "*": "[^/]*"}.get(part, re.escape(part))
+        for part in re.split(r"(\*\*/|\*\*|\*)", glob)
+    )
+    return re.fullmatch(pattern, path) is not None
+
+
 def main() -> int:
     failures = []
 
@@ -239,6 +272,33 @@ def main() -> int:
             failures.append(
                 "  - custom-regex image digest updates must set minimumReleaseAge to null"
             )
+        # throttle.json groups every non-major update, and one held member
+        # turns automerge off for the whole grouped PR.
+        if rule.get("groupName") in (None, "", "all non-major dependencies"):
+            failures.append(
+                "  - custom-regex image digest updates must set their own groupName"
+            )
+        if not rule.get("groupSlug"):
+            failures.append("  - custom-regex image digest updates must set a groupSlug")
+
+        # The built-in managers read some of the same image references. Their
+        # copy of a held digest must resolve to the same hold and group, or it
+        # automerges on its own.
+        held = (False, rule.get("groupName"), rule.get("groupSlug"))
+        for manager_name, package_file in (
+            ("dockerfile", "Containerfile"),
+            ("dockerfile", "Containerfile.fedora"),
+            ("github-actions", ".github/workflows/ci.yml"),
+        ):
+            got = digest_policy(preset, manager_name, package_file)
+            if got != held:
+                failures.append(
+                    f"  - {manager_name} image digest updates in {package_file} must be "
+                    f"held with the custom-regex copy\n      expected {held}, got {got}"
+                )
+        # The regex manager does not read a Dockerfile, so its digests stay routine.
+        if digest_policy(preset, "dockerfile", "Dockerfile")[0] is not True:
+            failures.append("  - Dockerfile image digest updates must still automerge")
 
     go_line_rule = {
         "description": (
