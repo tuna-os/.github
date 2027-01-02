@@ -26,6 +26,7 @@ Standard library only (tomllib needs Python 3.11 or later).
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import os
 import re
@@ -456,14 +457,29 @@ def base_file(root: Path, base_ref: str, rel: str) -> str | None:
             capture_output=True,
         ).returncode == 0
     if not have():
-        subprocess.run(
+        env = os.environ.copy()
+        token = os.environ.get("RATCHET_TOKEN", "")
+        if token:
+            # checkout with persist-credentials: false leaves the fetch unauthenticated,
+            # which fails on a private repository. Env config keeps the token off argv.
+            basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
+            env.update(
+                GIT_CONFIG_COUNT="1",
+                GIT_CONFIG_KEY_0="http.extraheader",
+                GIT_CONFIG_VALUE_0=f"AUTHORIZATION: basic {basic}",
+                GIT_TERMINAL_PROMPT="0",
+            )
+        fetched = subprocess.run(
             ["git", "-C", str(root), "fetch", "--no-tags", "--depth=1", "origin",
              f"+refs/heads/{base_ref}:refs/remotes/origin/{base_ref}"],
-            capture_output=True,
+            capture_output=True, text=True, env=env,
         )
         if not have():
+            detail = (fetched.stderr or "").strip().replace(token, "***") if token else (fetched.stderr or "").strip()
             raise ConfigError(
-                f"cannot read {ref}: fetch it first (actions/checkout with fetch-depth: 0)"
+                f"cannot read {ref}: fetch failed"
+                + (f" ({detail})" if detail else "")
+                + "; pass `token` or use actions/checkout with fetch-depth: 0"
             )
     proc = subprocess.run(
         ["git", "-C", str(root), "show", f"{ref}:{rel}"], capture_output=True, text=True

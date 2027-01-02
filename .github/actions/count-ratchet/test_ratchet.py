@@ -208,6 +208,18 @@ class RuleTests(unittest.TestCase):
                                extra=("--allow-under-budget",))
         self.assertEqual(code, 0, out)
 
+    def test_unfetchable_base_names_the_fetch_failure_without_leaking_token(self):
+        git(self.repo.root, "remote", "add", "origin", str(self.repo.root / "missing.git"))
+        os.environ["RATCHET_TOKEN"] = "s3cr3t-token"
+        try:
+            code, msg = self.check(2)
+        finally:
+            del os.environ["RATCHET_TOKEN"]
+        self.assertNotEqual(code, 0)
+        self.assertIn("fetch failed", msg)
+        self.assertIn("missing.git", msg)
+        self.assertNotIn("s3cr3t-token", msg)
+
     def test_raise_without_label_fails(self):
         self.repo.write("src/more.rs", "fn b() { a.unwrap(); }\n")
         self.base(2)
