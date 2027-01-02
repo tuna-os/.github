@@ -307,6 +307,9 @@ def count_pattern(metric: Metric, root: Path, files: list[str], rust_tests: set[
 
 def count_command(metric: Metric, root: Path, action_path: str):
     env = {**os.environ, "RATCHET_ACTION_PATH": action_path}
+    # Only the base fetch needs the token; metric commands come from .ratchet.toml,
+    # which a PR can edit.
+    env.pop("RATCHET_TOKEN", None)
     proc = subprocess.run(
         ["bash", "-o", "pipefail", "-c", metric.command],
         cwd=root, env=env, capture_output=True, text=True,
@@ -459,16 +462,22 @@ def base_file(root: Path, base_ref: str, rel: str) -> str | None:
     if not have():
         env = os.environ.copy()
         token = os.environ.get("RATCHET_TOKEN", "")
+        basic = ""
         if token:
             # checkout with persist-credentials: false leaves the fetch unauthenticated,
             # which fails on a private repository. Env config keeps the token off argv.
             basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
-            env.update(
-                GIT_CONFIG_COUNT="1",
-                GIT_CONFIG_KEY_0="http.extraheader",
-                GIT_CONFIG_VALUE_0=f"AUTHORIZATION: basic {basic}",
-                GIT_TERMINAL_PROMPT="0",
-            )
+            # Append after any GIT_CONFIG_* entries the runner already set.
+            try:
+                n = int(env.get("GIT_CONFIG_COUNT") or 0)
+            except ValueError:
+                n = 0
+            env.update({
+                "GIT_CONFIG_COUNT": str(n + 1),
+                f"GIT_CONFIG_KEY_{n}": "http.extraheader",
+                f"GIT_CONFIG_VALUE_{n}": f"AUTHORIZATION: basic {basic}",
+                "GIT_TERMINAL_PROMPT": "0",
+            })
         fetched = subprocess.run(
             ["git", "-C", str(root), "fetch", "--no-tags", "--depth=1", "origin",
              f"+refs/heads/{base_ref}:refs/remotes/origin/{base_ref}"],
@@ -477,7 +486,8 @@ def base_file(root: Path, base_ref: str, rel: str) -> str | None:
         if not have():
             detail = (fetched.stderr or "").strip()
             if token:
-                detail = detail.replace(token, "***")
+                for secret in (token, basic):
+                    detail = detail.replace(secret, "***")
             raise ConfigError(
                 f"cannot read {ref}: fetch failed"
                 + (f" ({detail})" if detail else "")

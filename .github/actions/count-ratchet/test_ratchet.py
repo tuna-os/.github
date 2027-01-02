@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """Self-tests for count-ratchet. Run: python3 test_ratchet.py"""
 
+import base64
 import contextlib
+import http.server
 import io
 import os
 import subprocess
 import sys
 import tempfile
 import textwrap
+import threading
 import unittest
 from pathlib import Path
 
@@ -208,17 +211,85 @@ class RuleTests(unittest.TestCase):
                                extra=("--allow-under-budget",))
         self.assertEqual(code, 0, out)
 
-    def test_unfetchable_base_names_the_fetch_failure_without_leaking_token(self):
-        git(self.repo.root, "remote", "add", "origin", str(self.repo.root / "missing.git"))
-        os.environ["RATCHET_TOKEN"] = "s3cr3t-token"
+    def serve_rejecting_fetches(self):
+        seen = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                seen.append(self.headers.get("Authorization"))
+                self.send_response(404)
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        git(self.repo.root, "remote", "add", "origin",
+            f"http://127.0.0.1:{server.server_port}/repo.git")
+        return seen
+
+    def check_with_env(self, budget, **env):
+        saved = {k: os.environ.get(k) for k in env}
+        os.environ.update(env)
         try:
-            code, msg = self.check(2)
+            return self.check(budget)
         finally:
-            del os.environ["RATCHET_TOKEN"]
+            for k, v in saved.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
+    def test_base_fetch_sends_the_token_and_names_the_failure(self):
+        seen = self.serve_rejecting_fetches()
+        basic = base64.b64encode(b"x-access-token:s3cr3t-token").decode()
+        code, msg = self.check_with_env(2, RATCHET_TOKEN="s3cr3t-token")
         self.assertNotEqual(code, 0)
         self.assertIn("fetch failed", msg)
-        self.assertIn("missing.git", msg)
+        self.assertIn("not found", msg)
+        self.assertIn(f"basic {basic}", seen)
         self.assertNotIn("s3cr3t-token", msg)
+
+    def test_base_fetch_failure_redacts_token_and_basic_credential(self):
+        self.serve_rejecting_fetches()
+        basic = base64.b64encode(b"x-access-token:s3cr3t-token").decode()
+        code, msg = self.check_with_env(
+            2, RATCHET_TOKEN="s3cr3t-token", GIT_CURL_VERBOSE="1", GIT_TRACE_REDACT="0"
+        )
+        self.assertNotEqual(code, 0)
+        self.assertIn("***", msg)
+        self.assertNotIn("s3cr3t-token", msg)
+        self.assertNotIn(basic, msg)
+
+    def test_base_fetch_keeps_existing_git_config_entries(self):
+        seen = self.serve_rejecting_fetches()
+        basic = base64.b64encode(b"x-access-token:s3cr3t-token").decode()
+        # A pre-existing entry at index 0 must survive; a clobbering bug drops it.
+        code, msg = self.check_with_env(
+            2, RATCHET_TOKEN="s3cr3t-token", GIT_CONFIG_COUNT="1",
+            GIT_CONFIG_KEY_0="http.proxy", GIT_CONFIG_VALUE_0="http://127.0.0.1:9",
+        )
+        self.assertNotEqual(code, 0)
+        self.assertEqual(seen, [])
+        self.assertNotIn(basic, msg)
+
+    def test_metric_commands_do_not_see_the_token(self):
+        self.repo.write(".ratchet.toml", textwrap.dedent("""\
+            [metrics.leak]
+            description = "token visible to command"
+            command = 'if [ -n "$RATCHET_TOKEN" ]; then echo 1; else echo 0; fi'
+            budget = 0
+        """))
+        self.repo.commit_as_base()
+        os.environ["RATCHET_TOKEN"] = "s3cr3t-token"
+        try:
+            code, out = self.repo.run("check", "--base-ref", "main", "--labels", "[]")
+        finally:
+            os.environ.pop("RATCHET_TOKEN", None)
+        self.assertEqual(code, 0, out)
 
     def test_raise_without_label_fails(self):
         self.repo.write("src/more.rs", "fn b() { a.unwrap(); }\n")
