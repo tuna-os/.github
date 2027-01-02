@@ -78,6 +78,7 @@ The action needs Python 3.11 or later on the runner, and no packages. The
 | `config` | `.ratchet.toml` | The budget file. |
 | `raise-label` | `ratchet-raise` | The label that lets a budget go up, or a metric change what it counts. |
 | `base-ref` | the pull request base | The branch for the raise check. |
+| `token` | `github.token` | Fetches the base branch when the checkout used `persist-credentials: false`; needs `contents: read`. |
 | `python` | `python3` | The interpreter. |
 | `only` | empty | Space-separated metric names. Empty checks all metrics. |
 | `allow-under-budget` | `false` | `true` reports a count below its budget as a notice, not a failure. |

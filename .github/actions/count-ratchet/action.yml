@@ -30,6 +30,12 @@ inputs:
       (the pull request already passed it).
     required: false
     default: ""
+  token:
+    description: >-
+      Token used to fetch the base branch when the checkout did not persist
+      credentials (`persist-credentials: false`). Needs `contents: read`.
+    required: false
+    default: ${{ github.token }}
   python:
     description: Python interpreter, 3.11 or later.
     required: false
@@ -74,6 +80,7 @@ runs:
         RATCHET_BASE_INPUT: ${{ inputs.base-ref }}
         RATCHET_PR_BASE: ${{ github.base_ref }}
         RATCHET_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        RATCHET_TOKEN: ${{ inputs.token }}
         RATCHET_PYTHON: ${{ inputs.python }}
         RATCHET_ONLY: ${{ inputs.only }}
         RATCHET_ALLOW_UNDER_BUDGET: ${{ inputs.allow-under-budget }}
