@@ -475,7 +475,9 @@ def base_file(root: Path, base_ref: str, rel: str) -> str | None:
             capture_output=True, text=True, env=env,
         )
         if not have():
-            detail = (fetched.stderr or "").strip().replace(token, "***") if token else (fetched.stderr or "").strip()
+            detail = (fetched.stderr or "").strip()
+            if token:
+                detail = detail.replace(token, "***")
             raise ConfigError(
                 f"cannot read {ref}: fetch failed"
                 + (f" ({detail})" if detail else "")
